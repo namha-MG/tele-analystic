@@ -1,4 +1,4 @@
-import {TelegramClient,MemoryStorage,WebCryptoProvider,Long,Message,PeersIndex} from '@mtcute/web'
+import {TelegramClient,MemoryStorage,WebCryptoProvider,Long,Message,PeersIndex,networkMiddlewares} from '@mtcute/web'
 import QR from 'qrcode'
 import {phoneFlow,normalizeNumber} from './phone.mjs'
 import encrypted from './config.lock.json'
@@ -16,9 +16,30 @@ export async function unlock(secret){
 let client,abort,resolvePassword,config,photos=new Map(),peers=new Map()
 let state={phase:'off'}
 let phoneStep
+function notifyWait(seconds,automatic){
+ window.dispatchEvent(new CustomEvent('telegram-wait',{detail:{seconds,automatic}}))
+}
+function middlewares(){
+ const settings=async(ctx,next)=>{
+  if(/^auth\./.test(ctx.request._)){
+   ctx.params={...ctx.params,floodSleepThreshold:0}
+  }
+  return next(ctx)
+ }
+ return [settings,...networkMiddlewares.basic({floodWaiter:{
+  maxWait:60000,maxRetries:2,minStoredWait:0,
+  onBeforeWait:(_,seconds)=>notifyWait(seconds,true)
+ }})]
+}
+function reportWait(e){
+ const seconds=Number(e.seconds||/FLOOD(?:_PREMIUM)?_WAIT_(\d+)/i.exec(e.message)?.[1])
+ if(!seconds)return false
+ notifyWait(seconds,false)
+ return true
+}
 async function authorized(user){
  state={phase:'loading',name:user.firstName}
- try{await groups()}catch{state={phase:'ready',name:user.firstName,warning:'Không tải được nhóm. Bấm Tải lại nhóm.'}}
+ try{await groups()}catch(e){reportWait(e);state={phase:'ready',name:user.firstName,choices:[],warning:'Không tải được nhóm. Bấm Tải lại nhóm.'}}
 }
 async function groups(){
  const found=new Map(),choices=[]
@@ -54,8 +75,8 @@ async function signIn(tg,controller){
   })
   if(signal.aborted)return
   await authorized(user)
- }catch{
-  if(!signal.aborted)state={phase:'expired',warning:'Không kết nối được Telegram. Kiểm tra mạng và thông tin API rồi thử lại.'}
+ }catch(e){
+  if(!signal.aborted)state={phase:'expired',warning:reportWait(e)?'Hãy tạo lại QR khi hết thời gian chờ.':'Không kết nối được Telegram. Kiểm tra mạng và thông tin API rồi thử lại.'}
  }
 }
 async function messages(id,limit,media,peer=peers.get(id),items=null){
@@ -87,7 +108,7 @@ export async function api(action,data,secret){
   const {id,hash}=data.id!==undefined?data:config||{}
   if(!/^\d{1,10}$/.test(id)||!/^\w{32}$/.test(hash))throw Error('Kiểm tra API ID và API Hash.')
   await close()
-  client=new TelegramClient({apiId:Number(id),apiHash:hash,storage:new MemoryStorage(),
+  client=new TelegramClient({apiId:Number(id),apiHash:hash,storage:new MemoryStorage(),network:{middlewares:middlewares()},
    crypto:new WebCryptoProvider({wasmInput:new URL('./mtcute.wasm',import.meta.url)})})
   abort=new AbortController()
   if(action==='phone'){

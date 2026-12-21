@@ -230,6 +230,8 @@ async def api(request):
             return public_state()
         except web.HTTPException:
             raise
+        except errors.FloodWaitError as e:
+            return web.json_response({'error':error(e),'retryAfter':e.seconds},status=429)
         except Exception as e:
             return web.json_response({'error':str(e) if type(e)==ValueError else error(e)},status=400)
 

@@ -30,10 +30,11 @@ function modal(html){
  panel.innerHTML=html
  $('#error').textContent=''
  if(!dlg.open)dlg.showModal()
+ if(waitUntil>Date.now())paintWait()
  dlg.scrollTop=0
 }
 $('#close').onclick=()=>dlg.close()
-dlg.onclose=()=>{clearInterval(interval);panel.replaceChildren()}
+dlg.onclose=()=>{clearInterval(interval);panel.replaceChildren();if(waitUntil>Date.now())paintWait()}
 $('#logo').insertAdjacentHTML('afterbegin',icon('crown'))
 $('#search').insertAdjacentHTML('afterbegin',icon('search'))
 for(let i=0;i<58;i++)$('#hero').insertAdjacentHTML('beforeend','<i aria-hidden=true style="left:'+Math.random()*100+'%;top:'+Math.random()*95+'%;font-size:'+(i%7?6:16)+'px;animation-delay:-'+i%4+'s">✦</i>')
@@ -110,18 +111,74 @@ function detail(p,r){
 }
 $('#filters').oninput=render
 render()
+let waitUntil=0,waitTimer,autoResume=false
+const waitNotice=document.createElement('div')
+waitNotice.id='telegram-wait'
+waitNotice.setAttribute('role','status')
+function paintWait(){
+ const left=Math.ceil((waitUntil-Date.now())/1000)
+ if(left<=0){
+  clearInterval(waitTimer)
+  waitNotice.remove()
+  return
+ }
+ const parent=dlg.open?dlg:document.body
+ if(waitNotice.parentNode!==parent)parent.prepend(waitNotice)
+ waitNotice.textContent='Telegram yêu cầu chờ '+left+' giây. '+(autoResume?'Web sẽ tự tiếp tục.':'Hãy thử lại khi hết giờ.')
+}
+function pauseTelegram(seconds,automatic){
+ const until=Date.now()+1000*seconds
+ if(until>=waitUntil){waitUntil=until;autoResume=automatic}
+ clearInterval(waitTimer)
+ waitTimer=setInterval(paintWait,500)
+ paintWait()
+}
+window.addEventListener('telegram-wait',e=>pauseTelegram(e.detail.seconds,e.detail.automatic))
+const waitError=()=>Object.assign(Error('Telegram đang giới hạn yêu cầu. Vui lòng đợi hết thời gian chờ.'),{limited:true})
+function waitSeconds(e){
+ const match=[e.text,e.message].join(' ').match(/(?:FLOOD(?:_PREMIUM|_TEST_PHONE)?_WAIT_|yêu cầu chờ )(\d+)/i)
+ return Number(e.seconds||match?.[1]||0)
+}
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+let nextLookup=0
 async function api(action,data={}){
+ const read=['sync','topic','search','schedule','bio','photo','groups'].includes(action)
+ if(action==='state'||action==='logout')return requestTelegram(action,data)
+ const context=panel.firstElementChild
+ const batch=enrichAll.batch
+ for(let attempt=0;;attempt++){
+  if(['search','bio','schedule','topic'].includes(action)){
+   const planned=Math.max(nextLookup,Date.now())
+   nextLookup=planned+(action==='topic'?300:1100)
+   if(planned>Date.now())await sleep(planned-Date.now())
+  }
+  while(waitUntil>Date.now()){
+   if(!read)throw waitError()
+   await sleep(Math.min(1000,waitUntil-Date.now()))
+   if((context&&!context.isConnected&&action!=='photo')||batch!==enrichAll.batch)throw Error('Đã dừng tra cứu.')
+  }
+  try{return await requestTelegram(action,data)}
+  catch(e){
+   const seconds=waitSeconds(e)
+   if(!seconds)throw e
+   const retry=local&&read&&seconds<=60&&attempt<2
+   pauseTelegram(seconds,retry)
+   if(!retry)throw waitError()
+  }
+ }
+}
+async function requestTelegram(action,data){
  if(!local){
-  const web=await import('./browser.bundle.js?v=phone1')
+  const web=await import('./browser.bundle.js?v=wait1')
   return web.api(action,data,secret)
  }
  const res=await fetch('/api/'+action,{method:'POST',headers:{'X-Local':token,'Content-Type':'application/json'},body:JSON.stringify(data)})
  if(action==='photo'&&res.ok)return res.blob()
  const result=await res.json()
- if(!res.ok)throw Error(result.error||'Lỗi kết nối')
+ if(!res.ok)throw Object.assign(Error(result.error||'Lỗi kết nối'),{seconds:result.retryAfter})
  return result
 }
-function fail(e){$('#error').textContent=e.message}
+function fail(e){$('#error').textContent=e.limited?'':e.message}
 function bind(id,fn){
  $(id).onclick=async e=>{
   const b=e.currentTarget
@@ -256,7 +313,7 @@ async function sync(ids){
      let page
      try{page=await api('topic',{group:ids[0],topic:topic.id,offset})}
      catch(e){
-      if(/flood|chờ \d+/i.test(e.message))throw e
+      if(e.limited||/flood|chờ \d+/i.test(e.message))throw e
       break
      }
      rows.push(...page.rows)
@@ -274,7 +331,7 @@ async function sync(ids){
   sources=ids;list=next;stamp=date(Date.now());tab=0;reset();dlg.close()
   $('#subtitle').textContent=payload.topics?.length?payload.topics.length+' topic · '+skipped+' chưa xác định được @username':'Hồ sơ từ Bảng vàng · Đối chiếu theo @username'
   if(account.topicSupport&&next.some(p=>!p.price))enrichAll(next.filter(p=>!p.price),ids)
- }catch(e){login(account);fail(e)}
+ }catch(e){if(dlg.open){login(account);fail(e)}}
 }
 $('#account').onclick=async()=>{
  try{
@@ -381,7 +438,7 @@ async function enrich(p,ids,force=false){
    if(!p.result||hasPrice){p.result=result;p.booking=group}
    if(hasPrice)break
   }catch(e){
-   if(/flood|chờ \d+/i.test(e.message))throw e
+   if(e.limited||/flood|chờ \d+/i.test(e.message))throw e
    p.lookupWarning='Có liên kết trong bio không truy cập được.'
   }
  }
@@ -403,7 +460,7 @@ async function enrichAll(items,ids){
   label.textContent='Đang tra nhóm và bio · '+(++n)+' / '+items.length
   try{await enrich(p,ids)}catch(e){
    failed++
-   if(/flood|chờ \d+/i.test(e.message)){stopped=true;break}
+   if(e.limited||/flood|chờ \d+/i.test(e.message)){stopped=true;break}
   }
   if(n%5===0&&ids===sources)render()
  }

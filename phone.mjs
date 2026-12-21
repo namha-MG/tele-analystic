@@ -32,6 +32,7 @@ export function phoneFlow(client,signal){
    }
    if(action==='password')return {user:await client.checkPassword({password:data.password,abortSignal:signal})}
   }catch(e){
+   if(e.seconds||/FLOOD(?:_TEST_PHONE|_PREMIUM)?_WAIT_\d+/i.test(e.message))throw e
    const msg=String(e.text||e.message||'')
    if(msg.includes('SESSION_PASSWORD_NEEDED')){
     pending=null

@@ -16,7 +16,14 @@ function page(){
  const dom=new JSDOM(read('index.html'),{url:'https://example.org/tele-analystic/',runScripts:'outside-only'})
  const w=dom.window
  w.indexedDB=indexedDB
- w.IntersectionObserver=class {observe(){} disconnect(){}}
+ w.IntersectionObserver=class {
+  constructor(callback){this.callback=callback}
+  observe(target){
+   if(target.matches('.media-count'))this.callback([{target,isIntersecting:true}])
+  }
+  disconnect(){}
+ }
+ Object.defineProperty(w.document,'hidden',{value:false})
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true}
  w.HTMLDialogElement.prototype.close=function(){this.open=false;this.onclose?.()}
  w.matchMedia=()=>({matches:false})
@@ -84,6 +91,8 @@ async function run(){
  first.login(session)
  await first.sync(ids)
  assert.equal(topics,1)
+ await waitFor(()=>first.document.querySelector('.media-count').textContent.includes('1 video'))
+ assert.equal(first.document.querySelector('.media-count').textContent,'1 ảnh 1 video')
  first.document.querySelector('article button').click()
  first.document.querySelector('article').click()
  await waitFor(()=>first.document.querySelectorAll('.tile').length===2)
@@ -104,12 +113,37 @@ async function run(){
  assert.equal(snap.items[0].price,600000)
  assert.equal(snap.count,1)
  assert.equal(await db.get('99','snapshot'),undefined)
+ assert.equal(second.document.querySelector('.media-count').textContent,'1 ảnh 2 video')
  second.document.querySelector('article').click()
  assert.equal(profiles,1)
  assert.equal(second.document.querySelectorAll('.tile').length,3)
  second.document.querySelectorAll('.gallery .actions button')[2].click()
  assert.equal(second.document.querySelectorAll('.tile').length,2)
  assert.equal(second.document.querySelectorAll('.tile b').length,2)
+ second.document.querySelectorAll('.gallery .actions button')[0].click()
+ second.document.querySelector('.tile').click()
+ const stage=second.document.querySelector('.stage')
+ const counter=()=>second.document.querySelector('.viewer small').textContent
+ function swipe(dx,dy=0,multi=false){
+  const start={clientX:150,clientY:150,identifier:1}
+  const end={clientX:150+dx,clientY:150+dy,identifier:1}
+  stage.dispatchEvent(Object.assign(new second.Event('touchstart'),{touches:multi?[start,end]:[start]}))
+  stage.dispatchEvent(Object.assign(new second.Event('touchend'),{touches:[],changedTouches:[end]}))
+ }
+ assert.equal(counter(),'1 / 3')
+ swipe(-110)
+ assert.equal(counter(),'2 / 3')
+ swipe(-12)
+ swipe(70,120)
+ swipe(-120,0,true)
+ assert.equal(counter(),'2 / 3')
+ swipe(110)
+ assert.equal(counter(),'1 / 3')
+ swipe(110)
+ assert.equal(counter(),'3 / 3')
+ swipe(-110)
+ assert.equal(counter(),'1 / 3')
+ second.document.querySelector('.viewer').close()
  await db.clear()
  assert.equal(await db.get('42','snapshot'),undefined)
  first.close()

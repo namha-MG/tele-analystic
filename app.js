@@ -1,5 +1,7 @@
 const $=s=>document.querySelector(s)
 const paths={
+ image:'M3 4h18v16H3z M3 17l5-5 4 4 4-5 5 6 M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+ film:'M2 5h14v14H2z M16 10l6-4v12l-6-4z',
  crown:'M2 5l5 6 5-8 5 8 5-6-3 13H5z M6 21h12',
  chat:'M21 11a9 9 0 0 1-13 8l-6 2 2-6a9 9 0 1 1 17-4Z M8 10h8M8 14h5',
  save:'M5 3h14v18l-7-5-7 5z', plane:'M2 11 22 3l-4 18-7-6 6-7-9 6z M11 15l-1 5 4-3',
@@ -79,6 +81,51 @@ const observer=new IntersectionObserver(entries=>entries.forEach(async e=>{
  }
 }))
 function loadPhotos(){document.querySelectorAll('[data-photo]').forEach(el=>observer.observe(el))}
+function mediaItems(p){
+ return [...(p.accountMedia||[]),...(p.gallery||[])]
+}
+function mediaCount(p){
+ const all=mediaItems(p)
+ const videos=all.filter(m=>m.video).length
+ const photos=p.sample!=null?1:all.length-videos
+ const partial=p.sample==null&&!p.mediaUpdated
+ const label=photos+' ảnh · '+videos+' video'+(partial?' · Chưa tính ảnh hồ sơ Telegram':'')
+ return '<span class="media-count" data-user="'+esc(p.id)+'" title="'+label+'" aria-label="'+label+'">'+icon('image')+photos+' ảnh '+icon('film')+videos+' video'+(partial?' <span class="pending-count">+</span>':'')+'</span>'
+}
+const mediaRequests=new Map()
+async function fetchProfileMedia(p){
+ if(mediaRequests.has(p.id))return mediaRequests.get(p.id)
+ const uid=account.uid
+ const task=(async()=>{
+  const entries=await api('profileMedia',{username:p.id})
+  if(!Array.isArray(entries)||loggingOut||uid!==account?.uid)throw Error('Không tải được hồ sơ.')
+  p.accountMedia=entries
+  p.mediaUpdated=Date.now()
+  const current=list.find(x=>x.id===p.id)
+  if(current&&current!==p){current.accountMedia=entries;current.mediaUpdated=p.mediaUpdated}
+  for(const el of document.querySelectorAll('.media-count')){
+   if(el.dataset.user===p.id)el.outerHTML=mediaCount(current||p)
+  }
+  await persist()
+ })()
+ mediaRequests.set(p.id,task)
+ try{await task}finally{mediaRequests.delete(p.id)}
+}
+let countQueue=Promise.resolve(),countPause=0
+const visibleCounts=new WeakSet()
+const countObserver=new IntersectionObserver(entries=>{
+ for(const {target,isIntersecting} of entries){
+  if(!isIntersecting){visibleCounts.delete(target);continue}
+  if(visibleCounts.has(target))continue
+  visibleCounts.add(target)
+  countQueue=countQueue.then(async()=>{
+   if(!target.isConnected||!visibleCounts.has(target)||loggingOut||Date.now()<countPause)return
+   const p=list.find(item=>item.id===target.dataset.user)
+   if(!p||p.mediaUpdated||document.hidden)return
+   await fetchProfileMedia(p)
+  }).catch(e=>{if(e.limited)countPause=Math.max(waitUntil,Date.now()+60000)})
+ }
+})
 function clearPhotos(){observer.disconnect();images.forEach(p=>p.then(url=>URL.revokeObjectURL(url)).catch(()=>{}));images.clear()}
 function render(){
  const sample=list===demo
@@ -99,10 +146,14 @@ function render(){
   $('#enrich').onclick=()=>enrichAll(list,sources)
  }
  observer.disconnect()
+ countObserver.disconnect()
  $('#grid').innerHTML=rows.map(({p,r})=>'<article tabindex="0">'+pic(p)+'<span class="count">'+icon('chat')+p.reviews.length+' review</span><button aria-label="Lưu hồ sơ" aria-pressed="'+saved.has(p.id)+'" class="save '+(saved.has(p.id)?'saved':'')+'">'+icon('save')+'</button><div class="identity"><b>'+esc(p.name)+'</b><span>@'+p.id+'</span></div></div><div class="body">'+info(p)+'<div class="review"><div class="meta">'+icon('chat')+(tab===1?'AE Check Verify':'Review mới nhất')+'<small>'+(r?date(r.date):'')+'</small></div><div class="excerpt">'+esc(r?.text||'Chưa có review khớp')+'</div></div></div></article>').join('')||'<div class="empty">'+(tab===2&&!saved.size?'Nhấn biểu tượng lưu trên thẻ để giữ hồ sơ trên thiết bị này.':!list.length?'Chưa nhận diện được hồ sơ có một @username. Kiểm tra lại nhóm.':'Không tìm thấy kết quả. <button id="reset">Xóa bộ lọc</button>')+'</div>'
  if($('#reset'))$('#reset').onclick=reset
  document.querySelectorAll('article').forEach((el,i)=>{
   const {p,r}=rows[i]
+  const count=el.querySelector('.count')
+  count.insertAdjacentHTML('beforeend',mediaCount(p))
+  if(!sample&&!p.mediaUpdated)countObserver.observe(count.lastElementChild)
   el.onclick=()=>detail(p,r)
   el.onkeydown=e=>{if(e.key==='Enter'&&e.target===el)detail(p,r)}
   el.querySelector('button').onclick=e=>{e.stopPropagation();saved.has(p.id)?saved.delete(p.id):saved.add(p.id);render();persist()}
@@ -534,7 +585,7 @@ function galleryPanel(p){
  const tiles=box.querySelector('.tiles')
  const filters=box.querySelector('.actions')
  function draw(){
-  const all=[...(p.accountMedia||[]),...(p.gallery||[])]
+  const all=mediaItems(p)
   filters.replaceChildren()
   const groups={'Tất cả':all,'Ảnh':all.filter(x=>!x.video),'Video':all.filter(x=>x.video)}
   for(const [name,items] of Object.entries(groups)){
@@ -555,13 +606,7 @@ function galleryPanel(p){
   button.disabled=true
   status.textContent='Đang đọc hồ sơ Telegram…'
   try{
-   const entries=await api('profileMedia',{username:p.id})
-   if(!Array.isArray(entries))throw Error()
-   p.accountMedia=entries
-   p.mediaUpdated=Date.now()
-   const current=list.find(x=>x.id===p.id)
-   if(current&&current!==p){current.accountMedia=entries;current.mediaUpdated=p.mediaUpdated}
-   await persist()
+   await fetchProfileMedia(p)
    if(box.isConnected)draw()
   }catch{status.textContent='Chưa tải được ảnh hồ sơ. Hãy thử lại sau.'}
   finally{button.disabled=false}
@@ -605,6 +650,29 @@ function openViewer(items,index){
  }
  prev.onclick=()=>show(index-1)
  next.onclick=()=>show(index+1)
+ if(items.length>1){
+  let start
+  stage.addEventListener('touchstart',e=>{
+   start=null
+   if(e.touches.length!==1||window.visualViewport?.scale>1)return
+   const touch=e.touches[0]
+   if(e.target.tagName==='VIDEO'&&touch.clientY>=e.target.getBoundingClientRect().bottom-60)return
+   start={x:touch.clientX,y:touch.clientY,id:touch.identifier}
+  },{passive:true})
+  stage.addEventListener('touchcancel',()=>{start=null},{passive:true})
+  stage.addEventListener('touchend',e=>{
+   const from=start
+   start=null
+   if(!from||e.touches.length||window.visualViewport?.scale>1)return
+   const touch=e.changedTouches[0]
+   if(!touch||touch.identifier!==from.id)return
+   const dx=touch.clientX-from.x,dy=touch.clientY-from.y
+   if(Math.abs(dx)<Math.max(42,stage.clientWidth*.1)||Math.abs(dx)<Math.abs(dy)*1.5)return
+   if(e.cancelable)e.preventDefault()
+   show(index+(dx<0?1:-1))
+  },{passive:false})
+  stage.insertAdjacentHTML('afterend','<div class="swipe-tip">‹ &nbsp; Vuốt trái hoặc phải để xem tiếp &nbsp; ›</div>')
+ }else prev.disabled=next.disabled=true
  close.onclick=()=>viewer.close()
  viewer.onkeydown=e=>{if(e.target.tagName==='VIDEO')return;if(e.key==='ArrowLeft')prev.click();if(e.key==='ArrowRight')next.click()}
  viewer.onclose=()=>{sequence++;free();viewer.remove()}

@@ -11,3 +11,22 @@ assert.equal(items[0].name,'Linh')
 assert.deepEqual(items[0].photos,['2','3'])
 assert.deepEqual(items[0].reviews.map(m=>m.date),[2,1])
 console.log('Parser tests passed')
+const {schedule,prices}=require('./data')
+assert.deepEqual(prices('800K / 1tr2 / 1,5 triệu / 2.000.000đ'),[800000,1200000,1500000,2000000])
+const date=Date.parse('2026-12-21T13:00:00Z')
+const slots=schedule([
+ {text:'Ngày 22/12\nCòn trống 09h-11h, 14:30-16:00\nĐã đặt 18h-20h',date},
+ {text:'Mai đã đặt 9h-11h',date:date+1000},
+ {text:'Còn trống 12h-13h',date},
+ {text:'Hôm nay giờ làm 08h-22h',date},
+])
+assert.deepEqual(slots.map(x=>[x.day,x.range,x.status]),[
+ ['2026-12-22','09:00 – 11:00','taken'],
+ ['2026-12-22','14:30 – 16:00','free'],
+ ['2026-12-22','18:00 – 20:00','taken']
+])
+const merged=parse({profiles:[{text:'@demotest 600k',source:'A',date:1},{text:'@demotest 900K',source:'B',date:2}],reviews:[]})
+assert.equal(merged.length,1)
+assert.equal(merged[0].price,900000)
+assert.equal(merged[0].posts.length,2)
+console.log('Multi-source and schedule tests passed')

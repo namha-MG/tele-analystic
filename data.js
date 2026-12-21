@@ -18,14 +18,25 @@ function hours(text){
 }
 function parse({profiles,reviews}){
  const map=new Map(),albums={}
- for(const m of profiles)if(m.album&&m.photo)(albums[m.album]??=[]).push(m.photo)
+ for(const m of profiles)if(m.album&&m.photo)(albums[(m.source||'')+m.album]??=[]).push(m.photo)
  for(const m of profiles.sort((a,b)=>b.date-a.date)){
   let ids=handles(m)
-  if(ids.length!==1||map.has(ids[0]))continue
+  if(ids.length!==1)continue
+  const rates=prices(m.text)
+  const pictures=albums[(m.source||'')+m.album]||(m.photo?[m.photo]:[])
+  const entry={source:m.source,date:m.date,rates,text:m.text}
+  if(map.has(ids[0])){
+   const p=map.get(ids[0])
+   p.posts.push(entry)
+   p.price??=rates[0]
+   p.hours||=hours(m.text)
+   if(!p.photos.length)p.photos=pictures
+   continue
+  }
   let id=ids[0], name=m.text.match(/(?:tên|name|nickname)\s*[:\-]\s*([^\n|@]+)/i)?.[1]||m.text.trim().split(/[\n|@]/)[0]
   name=name.replace(/^[^\p{L}]+/u,'').trim()
   if(!name||name.length>36||/https?:|t\.me/i.test(name))name=id
-  map.set(id,{id,name,date:m.date,price:price(m.text),hours:hours(m.text),text:m.text,photos:albums[m.album]||(m.photo?[m.photo]:[]),reviews:[]})
+  map.set(id,{id,name,date:m.date,price:rates[0],hours:hours(m.text),text:m.text,photos:pictures,posts:[entry],reviews:[]})
  }
  for(const m of reviews.sort((a,b)=>b.date-a.date)){
   const ids=handles(m).filter(id=>map.has(id))
@@ -35,3 +46,49 @@ function parse({profiles,reviews}){
 }
 if(typeof module!=='undefined')module.exports={parse,price,hours,handles}
 
+function prices(text){
+ const results=new Set()
+ const matches=fold(text).matchAll(/\b(\d+(?:[.,]\d+)*)\s*(trieu|tr|k|nghin|vnd|d|₫)(\d{1,3})?(?![a-z0-9])/g)
+ for(const [,digits,unit,tail] of matches){
+  const n=unit.startsWith('tr')?Math.round(Number(digits.replace(',','.'))*1e6)+Number('0.'+(tail||0))*1e6:Number(digits.replace(/[.,]/g,''))*(unit==='k'||unit==='nghin'?1000:1)
+  if(n>=10000&&n<1e9)results.add(n)
+ }
+ if(!results.size&&price(text)>=10000)results.add(price(text))
+ return [...results]
+}
+function vnDay(date){
+ return new Date(date+7*3600000).toISOString().slice(0,10)
+}
+function schedule(rows){
+ const slots=new Map()
+ for(const m of [...rows].sort((a,b)=>b.date-a.date)){
+  let day='',status=''
+  for(let line of fold(m.text).split(/\n|;|(?=✅|❌|🟢|🔴)/)){
+   const d=line.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?\b/)
+   if(d){
+    const year=d[3]?Number(d[3])+(d[3].length===2?2000:0):Number(vnDay(m.date).slice(0,4))
+    const iso=[year,d[2].padStart(2,'0'),d[1].padStart(2,'0')].join('-')
+    day=Number.isFinite(Date.parse(iso))&&new Date(iso).toISOString().startsWith(iso)?iso:''
+    status=''
+   }else if(/\b(hom nay|ngay mai|mai)\b/.test(line)){
+    day=vnDay(m.date+(/\bmai\b/.test(line)?86400000:0))
+    status=''
+   }
+   const taken=/\b(da dat|da book|kin lich|het cho|het slot|kin|booked|full|da chot|khong con trong)\b/.test(line)
+   const free=/\b(con trong|trong lich|con slot|ranh|available|trong|chua dat)\b/.test(line)
+   if(/\b(huy|doi lich|khong trong)\b/.test(line)||taken&&free)status='unknown'
+   else if(taken||free)status=taken?'taken':'free'
+   else if(!/^\s*[\d•+✅❌🟢🔴-]/u.test(line))status=''
+   if(!status||!day)continue
+   for(const match of line.matchAll(/\b(?:[01]?\d|2[0-3])(?:h|:)[0-5]?\d?\s*(?:-|–|—|den|toi|~)\s*(?:[01]?\d|2[0-4])(?:h|:)[0-5]?\d?(?!\d)/g)){
+    const range=hours(match[0])
+    if(!range)continue
+    const key=day+' '+range
+    if(!slots.has(key))slots.set(key,{day,range,status,updated:m.date})
+    else if(slots.get(key).updated===m.date&&slots.get(key).status!==status)slots.get(key).status='unknown'
+   }
+  }
+ }
+ return [...slots.values()].sort((a,b)=>(a.day+a.range).localeCompare(b.day+b.range))
+}
+if(typeof module!=='undefined')Object.assign(module.exports,{prices,schedule})

@@ -16,7 +16,7 @@ let client,abort,resolvePassword,config,photos=new Map(),peers=new Map()
 let state={phase:'off'}
 async function groups(){
  const found=new Map(),choices=[]
- for await(const {peer} of client.iterDialogs()){
+ for await(const {peer} of client.iterDialogs({archived:'keep'})){
   if(peer.type!=='chat')continue
   found.set(String(peer.id),peer.inputPeer)
   choices.push([String(peer.id),peer.displayName])
@@ -53,12 +53,12 @@ async function signIn(tg,controller){
   if(!signal.aborted)state={phase:'expired',warning:'Không kết nối được Telegram. Kiểm tra mạng và thông tin API rồi thử lại.'}
  }
 }
-async function messages(id,limit,media){
+async function messages(id,limit,media,peer=peers.get(id)){
  const rows=[]
- for await(const m of client.iterHistory(peers.get(id),{limit})){
-  const photo=media&&m.media?.type==='photo'?String(m.id):''
+ for await(const m of client.iterHistory(peer,{limit})){
+  const photo=media&&m.media?.type==='photo'?id+'_'+m.id:''
   if(photo)media.set(photo,m.media)
-  if(photo||m.text)rows.push({text:m.text||'',date:m.date.getTime(),album:m.groupedIdUnique||'',photo,
+  if(photo||m.text)rows.push({text:m.text||'',source:m.chat.displayName,date:m.date.getTime(),album:m.groupedIdUnique||'',photo,
     links:m.entities.filter(e=>e.kind==='text_link').map(e=>e.params.url)})
  }
  return rows
@@ -89,12 +89,28 @@ export async function api(action,data,secret){
   resolvePassword(data.password)
  }else if(action==='logout')await close()
  else if(action==='groups')await groups()
- else if(action==='sync'){
-  const [a,b]=data.sources
-  if(a===b||!peers.has(a)||!peers.has(b))throw Error('Chọn hai nhóm khác nhau.')
+ else if(action==='bio'){
+  const user=await client.getFullUser('@'+data.username)
+  const channel=user.personalChannel
+  if(channel)peers.set(String(channel.id),channel.inputPeer)
+  return {bio:user.bio||'',linked:channel?String(channel.id):'',title:channel?.displayName}
+ }else if(action==='schedule'){
+  const group=await client.getFullChat(peers.get(data.group)??data.group)
+  if(group.type!=='chat')throw Error('Liên kết này không phải nhóm hoặc kênh.')
+  const rows=await messages(data.group,100,null,group.inputPeer)
+  if(group.pinnedMsgId){
+   const [pin]=await client.getMessages(group.inputPeer,[group.pinnedMsgId])
+   if(pin?.text)rows.push({text:pin.text,date:pin.date.getTime(),source:group.displayName})
+  }
+  return {about:group.bio||'',rows}
+ }else if(action==='sync'){
+  const [a,b,...extra]=data.sources
+  const selected=data.sources.filter(Boolean)
+  if(!a||new Set(selected).size!==selected.length||selected.some(k=>!peers.has(k)))throw Error('Chọn bảng vàng và các nguồn khác nhau.')
   const next=new Map()
   const profiles=await messages(a,500,next)
-  const reviews=await messages(b,1000)
+  const reviews=b?await messages(b,1000):[]
+  for(const k of extra)if(k)profiles.push(...await messages(k,500,next))
   photos=next
   return {profiles,reviews}
  }else if(action==='photo'){

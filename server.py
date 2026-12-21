@@ -3,7 +3,7 @@ from pathlib import Path
 from aiohttp import web
 import qrcode
 from qrcode.image.svg import SvgPathImage
-from telethon import TelegramClient, errors
+from telethon import TelegramClient, errors, functions, types
 from telethon.sessions import MemorySession
 
 HOST = '127.0.0.1:8765'
@@ -103,10 +103,10 @@ async def messages(key,limit,images):
             continue
         photo = ''
         if images is not None and m.photo:
-            photo = str(m.id)
+            photo = f'{key}_{m.id}'
             images[photo] = m
         links = [getattr(e,'url','') for e in (m.entities or [])]
-        rows.append(dict(text=m.raw_text or '', date=int(m.date.timestamp()*1000),
+        rows.append(dict(text=m.raw_text or '', source=groups[key].title, date=int(m.date.timestamp()*1000),
                          links=links, album=str(m.grouped_id or ''),photo=photo))
     return rows
 
@@ -140,13 +140,59 @@ async def api(request):
                 if action=='groups':
                     await dialogs()
                     state.pop('warning',None)
+                elif action=='bio':
+                    username = data.get('username','')
+                    if not re.fullmatch('[a-zA-Z][a-zA-Z0-9_]{3,31}',username):
+                        raise ValueError('Username không hợp lệ.')
+                    user = await client.get_entity('@'+username)
+                    if not isinstance(user,types.User):
+                        raise ValueError('Đây không phải tài khoản cá nhân.')
+                    result = await client(functions.users.GetFullUserRequest(user))
+                    full = result.full_user
+                    channel = next((c for c in result.chats if c.id==full.personal_channel_id),None)
+                    linked = ''
+                    if channel and isinstance(channel,types.Channel):
+                        from telethon.utils import get_peer_id
+                        linked = str(get_peer_id(channel))
+                        groups[linked] = channel
+                    return web.json_response(dict(bio=full.about or '',linked=linked,title=channel.title if linked else ''))
+                elif action=='schedule':
+                    key = data['group']
+                    invite = re.fullmatch(r'https://t\.me/(?:\+|joinchat/)([\w-]+)',key)
+                    if invite:
+                        check = await client(functions.messages.CheckChatInviteRequest(invite[1]))
+                        if not isinstance(check,types.ChatInviteAlready):
+                            raise ValueError('Bạn chưa tham gia nhóm này.')
+                        entity = check.chat
+                        key = str(entity.id)
+                        groups[key] = entity
+                    elif re.fullmatch('@[a-zA-Z][a-zA-Z0-9_]{3,31}',key):
+                        entity = await client.get_entity(key)
+                        if not isinstance(entity,types.Channel):
+                            raise ValueError('Liên kết này không phải nhóm hoặc kênh.')
+                        groups[key] = entity
+                    else:
+                        entity = groups[key]
+                    req = (functions.channels.GetFullChannelRequest(entity) if isinstance(entity,types.Channel)
+                           else functions.messages.GetFullChatRequest(entity.id))
+                    full = (await client(req)).full_chat
+                    rows = await messages(key,100,None)
+                    if full.pinned_msg_id:
+                        pin = await client.get_messages(entity,ids=full.pinned_msg_id)
+                        if pin and pin.raw_text:
+                            rows.append(dict(text=pin.raw_text,date=int(pin.date.timestamp()*1000),source=entity.title))
+                    return web.json_response(dict(about=full.about or '',rows=rows))
                 elif action=='sync':
-                    a,b = data['sources']
-                    if a==b or a not in groups or b not in groups:
-                        raise ValueError('Chọn hai nhóm khác nhau.')
+                    a,b,*extra = data['sources']
+                    selected = [k for k in (a,b,*extra) if k]
+                    if not a or len(selected)>5 or len(set(selected))!=len(selected) or any(k not in groups for k in selected):
+                        raise ValueError('Chọn bảng vàng và các nguồn khác nhau.')
                     images = {}
                     profiles = await messages(a,500,images)
-                    reviews = await messages(b,1000,None)
+                    reviews = await messages(b,1000,None) if b else []
+                    for key in extra:
+                        if key:
+                            profiles.extend(await messages(key,500,images))
                     photos.clear()
                     photos.update(images)
                     return web.json_response(dict(profiles=profiles,reviews=reviews))

@@ -101,6 +101,7 @@ function render(){
 function detail(p,r){
  modal('<h2>'+esc(p.name)+'</h2>'+pic(p)+'</div>'+info(p)+'<p>'+(list===demo?'@'+p.id+' · Hồ sơ minh họa':'<a href="https://t.me/'+p.id+'" target="_blank" rel="noopener">@'+p.id+'</a>')+'</p>'+p.photos.slice(1).map(key=>'<div class="pic" data-photo="'+key+'"></div>').join('')+(p.text?'<details><summary>Bài gốc · '+date(p.date)+'</summary><p>'+esc(p.text)+'</p></details>':'')+'<h3>Review ('+p.reviews.length+')</h3>'+p.reviews.map(m=>'<div class="full"><small>'+date(m.date)+(r===m&&tab===1?' · Đang xem':'')+'</small><p>'+esc(m.text)+'</p></div>').join(''))
  loadPhotos()
+ if(list!==demo)sourcePanel(p)
  if(tab===1)panel.querySelectorAll('.full')[p.reviews.indexOf(r)]?.scrollIntoView()
 }
 $('#filters').oninput=render
@@ -130,8 +131,8 @@ function login(s){
   account=s
   render()
   const options=(i)=>'<option value="">Chọn nhóm</option>'+(s.choices||[]).map(([id,n])=>'<option value="'+id+'" '+((sources[i]?id===sources[i]:fold(n).includes(i?'ae check verify':'bang vang kiem dinh'))?'selected':'')+'>'+esc(n)+'</option>').join('')
-  modal('<h2>Telegram · '+esc(s.name)+'</h2><p>Chọn hai nhóm bạn đã tham gia. Đọc tối đa 500 bài bảng vàng và 1.000 tin review gần nhất.</p><label>Bảng vàng<select id="a">'+options(0)+'</select></label><label>AE Check Verify<select id="b">'+options(1)+'</select></label><div class="actions"><button class="primary" id="go">Đồng bộ</button><button id="groups">Tải lại nhóm</button><button id="out">Đăng xuất</button></div>')
-  bind('#go',()=>sync([$('#a').value,$('#b').value]))
+  modal('<h2>Telegram · '+esc(s.name)+'</h2><p>Chọn tối đa 4 nguồn hồ sơ, mỗi nguồn 500 tin. Nhóm review có thể bỏ qua, tối đa 1.000 tin.</p><label>Bảng vàng<select id="a">'+options(0)+'</select></label><label>AE Check Verify (tùy chọn)<select id="b">'+options(1)+'</select></label>'+extraSources(s)+'<div class="actions"><button class="primary" id="go">Đồng bộ</button><button id="groups">Tải lại nhóm</button><button id="out">Đăng xuất</button></div>')
+  bind('#go',()=>sync([$('#a').value,$('#b').value,...Array.from(document.querySelectorAll('.extra'),el=>el.value)]))
   bind('#groups',async()=>login(await api('groups')))
  }else if(s.phase==='password'){
   modal('<h2>Xác minh hai bước</h2><input type="password" id="pass" placeholder="Mật khẩu Telegram" autocomplete="off"><div class="actions"><button class="primary" id="verify">Xác nhận</button><button id="out">Hủy</button></div>')
@@ -154,9 +155,27 @@ function login(s){
  if($('#out'))bind('#out',async()=>{await api('logout');clearPhotos();location.reload()})
 }
 async function sync(ids){
- modal('<h2>Đang đồng bộ…</h2><p>Đang đọc hai nhóm Telegram.</p>')
+ modal('<h2>Đang đồng bộ…</h2><p>Đang đọc các nguồn Telegram đã chọn.</p>')
  try{
-  const next=parse(await api('sync',{sources:ids}))
+  let payload
+  if(local&&account.configured===undefined){
+   const [a,b,...extras]=ids
+   if(!a)throw Error('Chọn bảng vàng.')
+   const second=b||extras.find(Boolean)
+   if(!second)throw Error('Máy chủ cũ cần hai nguồn. Khởi động lại start.cmd để dùng bản mới.')
+   payload=await api('sync',{sources:[a,second]})
+   const tag=(rows,id)=>rows.map(m=>({...m,source:account.choices.find(x=>x[0]===id)?.[1]}))
+   payload.profiles=tag(payload.profiles,a)
+   if(!b){
+    payload.profiles.push(...tag(payload.reviews,second))
+    payload.reviews=[]
+   }
+   for(const id of extras.filter(id=>id&&id!==second&&id!==a)){
+    const extra=await api('sync',{sources:[a,id]})
+    payload.profiles.push(...tag(extra.reviews,id))
+   }
+  }else payload=await api('sync',{sources:ids})
+  const next=parse(payload)
   clearPhotos()
   if(ids.join()!==sources.join())saved.clear()
   sources=ids;list=next;stamp=date(Date.now());tab=0;reset();dlg.close()
@@ -167,3 +186,66 @@ $('#account').onclick=async()=>{
  try{login(await api('state'))}catch(e){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}
 }
 if(local||secret)api('state').then(s=>{if(secret||s.phase!=='off'||location.hash==='#login')login(s)}).catch(e=>{if(secret){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}})
+function extraSources(s){
+ return [0,1,2].map(i=>{
+  const label='Check Verify Hà Nội'+(i?' '+i:'')
+  const options=s.choices.map(([id,n])=>{
+   const clean=fold(n).replace(/[^a-z0-9]+/g,' ').trim()
+   const selected=sources.length?sources[i+2]===id:clean===fold(label)
+   return '<option value="'+id+'" '+(selected?'selected':'')+'>'+esc(n)+'</option>'
+  }).join('')
+  return '<label>'+label+'<select class="extra"><option value="">Bỏ qua</option>'+options+'</select></label>'
+ }).join('')
+}
+function sourcePanel(p){
+ const box=document.createElement('section')
+ box.className='sources'
+ panel.querySelector('h3').before(box)
+ const posts=p.posts||[]
+ const summaries=posts.filter((m,i)=>posts.findIndex(x=>x.source===m.source&&x.rates.join()===m.rates.join())===i)
+ const rates=t=>prices(t).map(money).join(' · ')
+ const postHtml=m=>'<details><summary>'+esc(m.source||'Bài đăng')+' · '+date(m.date)+'<br><b>'+esc(m.rates.map(money).join(' · '))+'</b></summary><p>'+esc(m.text)+'</p></details>'
+ box.innerHTML='<h3>Giá theo nguồn</h3>'+summaries.map(postHtml).join('')+'<h3>Bio và lịch riêng</h3><button id="bio" class="secondary">Đọc bio @'+p.id+'</button><div id="bioText"></div><label>Nhóm hoặc kênh riêng<select id="booking"></select></label><button class="primary" id="lookup">Đọc bảng giá và lịch</button><div id="slots"></div>'
+ const select=box.querySelector('select')
+ function showBio(){
+  const b=p.bioData
+  const choices=new Map(account.choices)
+  if(b?.linked)choices.set(b.linked,b.title)
+  for(const id of handles({text:b?.bio||''}))if(id!==p.id)choices.set('@'+id,'Liên kết từ bio · @'+id)
+  const links=(b?.bio||'').match(/t\.me\/(?:\+|joinchat\/)[\w-]+/gi)||[]
+  links.forEach((link,i)=>choices.set('https://'+link,'Nhóm riêng từ bio '+(i+1)+' · cần quyền xem'))
+  select.innerHTML='<option value="">Chọn nguồn bạn có quyền xem</option>'+[...choices].map(([id,n])=>'<option value="'+id+'">'+esc(n)+'</option>').join('')
+  select.value=p.booking||b?.linked||''
+  if(!b)return
+  box.querySelector('#bioText').innerHTML='<p>'+esc(b.bio||'Không có bio hiển thị.')+'</p><b>'+esc(rates(b.bio))+'</b>'
+ }
+ function showSchedule(){
+  const result=p.result
+  if(!result)return
+  const slots=schedule(result.rows).filter(x=>x.day>=vnDay(Date.now()))
+  const pricesByPost=result.rows.map(m=>({...m,rates:prices(m.text)})).filter(m=>m.rates.length)
+  const unique=pricesByPost.filter((m,i)=>pricesByPost.findIndex(x=>x.text===m.text)===i)
+  const items=slots.map(x=>'<div class="slot '+x.status+'"><b>'+x.day.split('-').reverse().join('/')+' · '+x.range+'</b><span>'+({free:'Còn trống',taken:'Đã đặt',unknown:'Cần xác nhận'})[x.status]+'</span><small>Tin lúc '+date(x.updated)+'</small></div>').join('')
+  box.querySelector('#slots').innerHTML='<h3>'+esc(result.name)+'</h3><p>'+esc(result.about)+'</p><b>'+esc(rates(result.about))+'</b><h3>Lịch từ hôm nay</h3><small>Giờ Việt Nam · Theo bài đăng, có thể đã thay đổi.</small>'+(items||'<p>Chưa thấy khung giờ có ngày và trạng thái rõ ràng.</p>')+'<h3>Bài có giá</h3>'+(unique.map(postHtml).join('')||'<p>Chưa thấy giá trong các bài gần nhất.</p>')
+ }
+ showBio()
+ showSchedule()
+ select.onchange=()=>{p.booking=select.value;p.result=null;box.querySelector('#slots').replaceChildren()}
+ bind('#bio',async()=>{
+  $('#error').textContent=''
+  p.bioData=await api('bio',{username:p.id})
+  if(!p.bioData?.bio&&!('linked' in p.bioData))throw Error('Cần cập nhật máy chủ cục bộ hoặc mở bản Pages mới.')
+  showBio()
+ })
+ bind('#lookup',async()=>{
+  $('#error').textContent=''
+  if(!select.value)throw Error('Chọn nhóm hoặc kênh riêng của hồ sơ này.')
+  const group=select.value,name=select.selectedOptions[0].text
+  const result=await api('schedule',{group})
+  if(!result.rows)throw Error('Cần cập nhật máy chủ cục bộ hoặc mở bản Pages mới.')
+  if(select.value!==group)return
+  p.booking=group
+  p.result={...result,name}
+  showSchedule()
+ })
+}

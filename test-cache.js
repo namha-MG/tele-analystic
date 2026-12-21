@@ -86,6 +86,14 @@ async function testSession(){
 }
 async function run(){
  await testSession()
+ const picker=page()
+ const choices=[['-33','AE Check Verify'],['-1004483856453','Nhóm đổi tên']]
+ picker.login({...session,choices})
+ assert.equal(picker.document.querySelector('#b').value,'-1004483856453')
+ assert.equal(picker.defaultReview([['-4483856453','Nhóm']]),'-4483856453')
+ assert.equal(picker.defaultReview([choices[0]]),'')
+ assert.equal(picker.defaultReview(choices,['-1004483856453']),'')
+ picker.close()
  const first=page()
  first.api=mock
  first.login(session)

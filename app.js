@@ -289,6 +289,11 @@ function phoneScreen(s){
  })
  field.onkeydown=e=>{if(e.key==='Enter')$('#continue').click()}
 }
+function defaultReview(choices,selected=[]){
+ // Telegram Web K uses the short ID, while MTProto clients mark supergroups.
+ const ids=['-1004483856453','-4483856453']
+ return ids.find(id=>!selected.includes(id)&&choices.some(([key])=>key===id))||''
+}
 function login(s){
  clearInterval(interval)
  if(!local&&(s.phase==='phone'||s.phase==='code'||(s.configured&&prefersPhone()&&['off','expired'].includes(s.phase)))){
@@ -296,7 +301,10 @@ function login(s){
  }else if(s.phase==='ready'){
   account={topicSupport:account?.topicSupport,...s}
   render()
-  const options=(i)=>'<option value="">Chọn nhóm</option>'+(s.choices||[]).map(([id,n])=>'<option value="'+id+'" '+((sources[i]?id===sources[i]:id===s.choices.find(([,v])=>fold(v).includes(i?'ae check verify':'bang vang kiem dinh'))?.[0])?'selected':'')+'>'+esc(n)+'</option>').join('')
+  const choices=s.choices||[]
+  const board=sources[0]||choices.find(([,v])=>fold(v).includes('bang vang kiem dinh'))?.[0]
+  const review=sources[1]||(snapshot?.skipReview?'':defaultReview(choices,[board,...sources.slice(2)]))
+  const options=i=>'<option value="">'+(i?'Bỏ qua':'Chọn nhóm')+'</option>'+choices.map(([id,n])=>'<option value="'+id+'" '+(id===(i?review:board)?'selected':'')+'>'+esc(n)+'</option>').join('')
   modal('<h2>Telegram · '+esc(s.name)+'</h2><p>Đọc từng topic Bảng vàng, đối chiếu @username với các nhóm giá và tra bio khi thiếu giá. Nhóm review là tùy chọn.</p><label>Bảng vàng<select id="a">'+options(0)+'</select></label><label>AE Check Verify (tùy chọn)<select id="b">'+options(1)+'</select></label>'+extraSources(s)+'<div class="actions"><button class="primary" id="go">Đồng bộ</button><button id="groups">Tải lại nhóm</button><button id="out">Đăng xuất</button></div>')
   bind('#go',()=>sync([$('#a').value,$('#b').value,...Array.from(document.querySelectorAll('.extra'),el=>el.value)]))
   bind('#groups',async()=>login(await api('groups')))
@@ -370,7 +378,8 @@ async function restoreDashboard(){
   snapshot=stored
   saved=new Set(stored.saved)
   list=stored.items
-  sources=stored.sources
+  sources=[...stored.sources]
+  if(!sources[1]&&!stored.skipReview)sources[1]=defaultReview(s.choices,sources)
   stamp=date(stored.updated)
   reset()
   notice('Đã mở dữ liệu đã lưu · Đang kiểm tra tin mới…')
@@ -399,6 +408,7 @@ async function sync(ids,background=false,full=false){
   if(cancelled())return
   if(ids.join()!==sources.join()){saved.clear();clearPhotos()}
   account.topicSupport=true
+  result.skipReview=!ids[1]&&Boolean(defaultReview(account.choices,ids))
   snapshot=result
   sources=ids
   list=result.items

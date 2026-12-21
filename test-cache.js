@@ -1,0 +1,119 @@
+const {JSDOM}=require('jsdom')
+const {indexedDB}=require('fake-indexeddb')
+const fs=require('node:fs')
+const assert=require('node:assert/strict')
+const vm=require('node:vm')
+const read=name=>fs.readFileSync(name,'utf8')
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function waitFor(check){
+ for(let i=0;i<120;i++){
+  if(check())return
+  await sleep(20)
+ }
+ throw Error('Timeout '+check)
+}
+function page(){
+ const dom=new JSDOM(read('index.html'),{url:'https://example.org/tele-analystic/',runScripts:'outside-only'})
+ const w=dom.window
+ w.indexedDB=indexedDB
+ w.IntersectionObserver=class {observe(){} disconnect(){}}
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true}
+ w.HTMLDialogElement.prototype.close=function(){this.open=false;this.onclose?.()}
+ w.matchMedia=()=>({matches:false})
+ for(const file of ['data.js','cache.js','app.js'])vm.runInContext(read(file),dom.getInternalVMContext())
+ return w
+}
+const session={phase:'ready',uid:'42',name:'Test',choices:[['1','Board'],['2','Review'],['3','Prices']]}
+const ids=['1','2','3']
+let head=10,topics=0,profiles=0,marks
+async function mock(action,data){
+ if(action==='state')return session
+ if(action==='sync'){
+  marks=data.marks
+  return {topics:[{id:5,head,title:'Test'}],profiles:[],
+   references:[{messageId:9,groupId:'3',date:1,text:'@testdemo 600k',source:'Prices'}],
+   reviews:[{messageId:9,groupId:'2',date:2,text:'@testdemo review',source:'Review'}]}
+ }
+ if(action==='topic'){
+  topics++
+  assert.equal(data.minId,head===10?0:10)
+  return {rows:[{groupId:'1',messageId:head,date:head,text:head===10?'@testdemo':'',photo:'1_'+head,video:head===11}],next:0}
+ }
+ if(action==='profileMedia'){
+  profiles++
+  return [{key:'@testdemo:1',source:'Hồ sơ Telegram',video:true}]
+ }
+ if(action==='logout')return {}
+ throw Error(action)
+}
+async function testSession(){
+ const w=page()
+ const marker='telescope-telegram-v1'
+ w.localStorage.setItem(marker,'42')
+ let accountId=42
+ class FakeClient{
+  constructor(opts){assert.equal(opts.storage,marker)}
+  async connect(){}
+  async destroy(){}
+  async logOut(){}
+  async getMe(){return {id:accountId,firstName:'Mock'}}
+  async *iterDialogs(){yield {peer:{id:1,displayName:'Board',type:'chat'}}}
+ }
+ const ctx=domContext()
+ function domContext(){
+  return vm.createContext({window:w,indexedDB,localStorage:w.localStorage,TelegramClient:FakeClient,
+   AbortController,URL,setTimeout,WebCryptoProvider:class {},networkMiddlewares:{basic:()=>[]}})
+ }
+ const source=read('browser.mjs')
+ vm.runInContext(source.slice(source.indexOf('let client,'),source.indexOf('export async function api')).replace('import.meta.url',"'https://example.org/'")+";config={id:123,hash:'test'}",ctx)
+ await ctx.restore()
+ assert.equal(vm.runInContext('state.uid',ctx),'42')
+ await ctx.close()
+ assert.equal(w.localStorage.getItem(marker),null)
+ w.localStorage.setItem(marker,'42')
+ accountId=99
+ await ctx.restore()
+ assert.equal(vm.runInContext('state.revoked',ctx),true)
+ assert.equal(w.localStorage.getItem(marker),null)
+ w.close()
+}
+async function run(){
+ await testSession()
+ const first=page()
+ first.api=mock
+ first.login(session)
+ await first.sync(ids)
+ assert.equal(topics,1)
+ first.document.querySelector('article button').click()
+ first.document.querySelector('article').click()
+ await waitFor(()=>first.document.querySelectorAll('.tile').length===2)
+ assert.equal(profiles,1)
+ const second=page()
+ second.api=mock
+ await second.restoreDashboard()
+ assert.equal(topics,1)
+ assert.equal(marks['2'],9)
+ assert.equal(marks['3'],9)
+ assert.ok(second.document.querySelector('.saved'))
+ head=11
+ await second.sync(ids,true)
+ assert.equal(topics,2)
+ const db=second.eval('archive')
+ const snap=await db.get('42','snapshot')
+ assert.equal(snap.items[0].reviews.length,1)
+ assert.equal(snap.items[0].price,600000)
+ assert.equal(snap.count,1)
+ assert.equal(await db.get('99','snapshot'),undefined)
+ second.document.querySelector('article').click()
+ assert.equal(profiles,1)
+ assert.equal(second.document.querySelectorAll('.tile').length,3)
+ second.document.querySelectorAll('.gallery .actions button')[2].click()
+ assert.equal(second.document.querySelectorAll('.tile').length,2)
+ assert.equal(second.document.querySelectorAll('.tile b').length,2)
+ await db.clear()
+ assert.equal(await db.get('42','snapshot'),undefined)
+ first.close()
+ second.close()
+ console.log('IndexedDB recovery, account isolation, incremental topics, media filters and clearing passed')
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

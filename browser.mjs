@@ -1,4 +1,4 @@
-import {TelegramClient,MemoryStorage,WebCryptoProvider,Long,Message,PeersIndex,networkMiddlewares} from '@mtcute/web'
+import {TelegramClient,WebCryptoProvider,Long,Message,PeersIndex,networkMiddlewares} from '@mtcute/web'
 import QR from 'qrcode'
 import {phoneFlow,normalizeNumber} from './phone.mjs'
 import encrypted from './config.lock.json'
@@ -15,7 +15,42 @@ export async function unlock(secret){
 
 let client,abort,resolvePassword,config,photos=new Map(),peers=new Map()
 let state={phase:'off'}
-let phoneStep
+let phoneStep,restoring
+const sessionName='telescope-telegram-v1'
+window.addEventListener('storage',e=>{
+ if(e.key===sessionName&&e.newValue===null)location.reload()
+})
+function createClient(id,hash){
+ abort=new AbortController()
+ return new TelegramClient({apiId:Number(id),apiHash:hash,storage:sessionName,network:{middlewares:middlewares()},
+  crypto:new WebCryptoProvider({wasmInput:new URL('./mtcute.wasm',import.meta.url)})})
+}
+async function restore(){
+ const expected=localStorage.getItem(sessionName)
+ if(!expected||!config)return
+ client=createClient(config.id,config.hash)
+ try{
+  await client.connect()
+  const me=await client.getMe()
+  if(String(me.id)!==expected)throw Error('SESSION_REVOKED')
+  await authorized(me)
+ }catch(e){
+  await client.destroy()
+  client=null
+  if(!/AUTH_KEY_UNREGISTERED|SESSION_REVOKED|SESSION_EXPIRED|AUTH_KEY_DUPLICATED|USER_DEACTIVATED/i.test(e.text||e.message))throw e
+  await forget()
+  state={phase:'off',revoked:true}
+ }
+}
+async function forget(){
+ localStorage.removeItem(sessionName)
+ await new Promise((resolve,reject)=>{
+  const req=indexedDB.deleteDatabase(sessionName)
+  req.onsuccess=resolve
+  req.onerror=()=>reject(req.error)
+  req.onblocked=()=>setTimeout(()=>reject(Error('Hãy đóng các tab TeleScope khác để xóa phiên.')),4000)
+ })
+}
 function notifyWait(seconds,automatic){
  window.dispatchEvent(new CustomEvent('telegram-wait',{detail:{seconds,automatic}}))
 }
@@ -38,8 +73,10 @@ function reportWait(e){
  return true
 }
 async function authorized(user){
- state={phase:'loading',name:user.firstName}
- try{await groups()}catch(e){reportWait(e);state={phase:'ready',name:user.firstName,choices:[],warning:'Không tải được nhóm. Bấm Tải lại nhóm.'}}
+ const uid=String(user.id)
+ localStorage.setItem(sessionName,uid)
+ state={phase:'loading',name:user.firstName,uid}
+ try{await groups()}catch(e){reportWait(e);state={phase:'ready',uid,name:user.firstName,choices:[],warning:'Không tải được nhóm. Bấm Tải lại nhóm.'}}
 }
 async function groups(){
  const found=new Map(),choices=[]
@@ -49,7 +86,7 @@ async function groups(){
   choices.push([String(peer.id),peer.displayName])
  }
  peers=found
- state={phase:'ready',name:state.name,choices}
+ state={phase:'ready',name:state.name,uid:state.uid,choices}
 }
 async function signIn(tg,controller){
  const signal=controller.signal
@@ -79,15 +116,61 @@ async function signIn(tg,controller){
   if(!signal.aborted)state={phase:'expired',warning:reportWait(e)?'Hãy tạo lại QR khi hết thời gian chờ.':'Không kết nối được Telegram. Kiểm tra mạng và thông tin API rồi thử lại.'}
  }
 }
-async function messages(id,limit,media,peer=peers.get(id),items=null){
+async function messages(id,limit,media,peer=peers.get(id),items=null,minId=0){
  const rows=[]
- for await(const m of items||client.iterHistory(peer,{limit})){
-  const photo=media&&m.media?.type==='photo'?id+'_'+m.id:''
+ for await(const m of items||client.iterHistory(peer,{limit:minId?Infinity:limit,minId})){
+  if(m.id<=minId)break
+  const photo=media&&['photo','video'].includes(m.media?.type)&&!m.media.ttlSeconds?id+'_'+m.id:''
   if(photo)media.set(photo,m.media)
-  if(photo||m.text)rows.push({text:m.text||'',source:state.choices?.find(([key])=>id===key)?.[1]||m.chat.displayName,date:m.date.getTime(),album:m.groupedIdUnique||'',photo,
+  if(photo||m.text)rows.push({messageId:m.id,groupId:id,text:m.text||'',source:state.choices?.find(([key])=>id===key)?.[1]||m.chat.displayName,date:m.date.getTime(),album:m.groupedIdUnique||'',photo,video:!!photo&&m.media.type==='video',
     links:m.entities.filter(e=>e.kind==='text_link').map(e=>e.params.url)})
  }
  return rows
+}
+const avatars=new Map()
+async function profileMedia(username){
+ const items=[]
+ let offset=0
+ const user=await client.getUser('@'+username)
+ while(true){
+  const page=await client.getProfilePhotos(user.inputPeer,{offset,limit:100})
+  for(const photo of page){
+   const key='@'+username+':'+photo.id.toString()
+   avatars.set(key,photo)
+   items.push({key,video:photo.isAnimatedAvatar,date:photo.date.getTime(),source:'Hồ sơ Telegram'})
+  }
+  if(!page.length||!page.next||page.next<=offset||page.next>=page.total)break
+  offset=page.next
+ }
+ if(!items.length&&user.photo)items.push({key:'@'+username,video:false,source:'Ảnh đại diện'})
+ return items
+}
+async function mediaBlob({key,full}){
+ let media=photos.get(key)
+ if(key.startsWith('@')){
+  const [name,id]=key.split(':')
+  if(!id)media=(await client.getUser(name)).photo?.big
+  else{
+   if(!avatars.has(key))await profileMedia(name.slice(1))
+   media=avatars.get(key)
+  }
+ }else if(!media){
+  const [group,mid]=key.split('_')
+  if(!peers.has(group))throw Error('Không có quyền xem ảnh.')
+  const [m]=await client.getMessages(peers.get(group),[Number(mid)])
+  media=m?.media
+ }
+ if(!media||media.ttlSeconds)throw Error('Không có ảnh hiển thị.')
+ let file=media,type='image/jpeg'
+ if(media.type==='video'){
+  if(full)type=media.mimeType==='image/gif'?'image/gif':'video/mp4'
+  else file=media.getThumbnail('m')||media.getThumbnail('s')||media.getThumbnail('x')
+ }else if(full&&media.isAnimatedAvatar){
+  file=media.getThumbnail('u')
+  type='video/mp4'
+ }else if(!full&&media.type==='photo')file=media.getThumbnail('m')||media
+ if(!file)throw Error('Không có ảnh xem trước.')
+ return new Blob([await client.downloadAsBuffer(file)],{type})
 }
 async function close(){
  if(!client)return
@@ -98,19 +181,24 @@ async function close(){
  phoneStep=resolvePassword=null
  peers.clear()
  photos.clear()
+ avatars.clear()
  state={phase:'off'}
+ await forget()
 }
 export async function api(action,data,secret){
  const key=PUBLIC_TELEGRAM_APP_KEY||secret
  if(key&&!config)config=await unlock(key)
+ if(!client&&state.phase==='off'&&localStorage.getItem(sessionName)){
+  restoring??=restore().finally(()=>{restoring=null})
+ }
+ if(restoring)await restoring
  if(action==='login'||action==='phone'){
+  if(state.phase==='ready')return {...state,configured:Boolean(config)}
   if(action==='phone')normalizeNumber(data.phone)
   const {id,hash}=data.id!==undefined?data:config||{}
   if(!/^\d{1,10}$/.test(id)||!/^\w{32}$/.test(hash))throw Error('Kiểm tra API ID và API Hash.')
   await close()
-  client=new TelegramClient({apiId:Number(id),apiHash:hash,storage:new MemoryStorage(),network:{middlewares:middlewares()},
-   crypto:new WebCryptoProvider({wasmInput:new URL('./mtcute.wasm',import.meta.url)})})
-  abort=new AbortController()
+  client=createClient(id,hash)
   if(action==='phone'){
    state={phase:'phone'}
    phoneStep=phoneFlow(client,abort.signal)
@@ -148,7 +236,7 @@ export async function api(action,data,secret){
  }else if(action==='topic'){
   const peer=peers.get(data.group)
   const res=await client.call({_: 'messages.getReplies',peer,msgId:data.topic,
-   offsetId:data.offset||0,offsetDate:0,addOffset:0,limit:100,maxId:0,minId:0,hash:Long.ZERO})
+   offsetId:data.offset||0,offsetDate:0,addOffset:0,limit:100,maxId:0,minId:data.minId||0,hash:Long.ZERO})
   const index=PeersIndex.from(res)
   const items=res.messages.filter(m=>m._!=='messageEmpty').map(m=>new Message(m,index))
   return {rows:await messages(data.group,100,photos,peer,items),next:items.at(-1)?.id||0}
@@ -171,20 +259,20 @@ export async function api(action,data,secret){
     for(const t of page){
      if(seen.has(t.id))continue
      seen.add(t.id)
-     topics.push({id:t.id,title:t.title,date:t.date.getTime()})
+     topics.push({id:t.id,title:t.title,date:t.date.getTime(),head:t.raw.topMessage})
     }
     if(count===seen.size)break
     offset=page.next
    }while(offset)
   }
-  const profiles=topics.length?[]:await messages(a,500,next)
-  const reviews=b?await messages(b,1000):[]
+  const history=(id,limit,media)=>messages(id,limit,media,peers.get(id),null,data.marks?.[id]||0)
+  const profiles=topics.length?[]:await history(a,500,next)
+  const reviews=b?await history(b,1000):[]
   const references=[]
-  for(const k of extra)if(k)references.push(...await messages(k,500,next))
+  for(const k of extra)if(k)references.push(...await history(k,500,next))
   photos=next
   return {profiles,reviews,topics,references}
- }else if(action==='photo'){
-  return new Blob([await client.downloadAsBuffer(photos.get(data.key))],{type:'image/jpeg'})
- }
+ }else if(action==='profileMedia')return profileMedia(data.username)
+ else if(action==='photo')return mediaBlob(data)
  return {...state,configured:Boolean(config)}
 }

@@ -2,7 +2,7 @@ const fs=require('node:fs')
 const vm=require('node:vm')
 const assert=require('node:assert/strict')
 const code=fs.readFileSync('app.js','utf8')
-const handler=code.slice(code.indexOf("$('#account').onclick"),code.indexOf('if(local||secret)'))
+const handler=code.slice(code.indexOf("$('#account').onclick"),code.indexOf('if(local||secret'))
 const prefer=code.slice(code.indexOf('function prefersPhone'),code.indexOf('function phoneScreen'))
 async function testDevice(mobile){
  const button={}
@@ -22,7 +22,7 @@ async function testDevice(mobile){
  assert.equal(screen.phase,mobile?'off':'qr')
  if(mobile){
   let called=false
-  vm.runInNewContext(code.slice(code.indexOf('function login(s)'),code.indexOf('async function sync(ids)'))+';login(screen)',{
+  vm.runInNewContext(code.slice(code.indexOf('function login(s)'),code.indexOf('let snapshot='))+';login(screen)',{
     ...mock,screen,interval:null,clearInterval,phoneScreen:()=>{called=true},prefersPhone:()=>true,
     $:()=>null
   })

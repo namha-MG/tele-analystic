@@ -57,7 +57,7 @@ function inTime(h,k){
 }
 function pic(p){
  let i=p.sample
- return i==null?'<div class="pic" data-photo="'+(p.photos[0]||'')+'">':'<div class="pic sample" style="background-position:'+i%3*50+'% '+(i<3?8:81)+'%">'
+ return i==null?'<div class="pic" data-fallback="@'+esc(p.id)+'" data-photo="'+esc(p.photos[0]||p.accountMedia?.[0]?.key||'@'+p.id)+'">':'<div class="pic sample" style="background-position:'+i%3*50+'% '+(i<3?8:81)+'%">'
 }
 function info(p){
  return '<div class="line"><div class="meta">'+icon('price')+money(p.price)+'</div><div class="meta">'+icon('clock')+(p.hours||'Chưa rõ giờ')+'</div></div>'
@@ -68,9 +68,15 @@ const observer=new IntersectionObserver(entries=>entries.forEach(async e=>{
  observer.unobserve(el)
  if(!key)return
  try{
-  if(!images.has(key))images.set(key,api('photo',{key}).then(blob=>URL.createObjectURL(blob)))
+  if(!images.has(key))images.set(key,getMedia(key).then(blob=>URL.createObjectURL(blob)))
   el.style.backgroundImage='url('+await images.get(key)+')'
- }catch{images.delete(key);el.title='Không tải được ảnh'}
+ }catch{
+  images.delete(key)
+  if(el.dataset.fallback&&el.dataset.fallback!==key){
+   el.dataset.photo=el.dataset.fallback
+   observer.observe(el)
+  }else el.title='Không tải được ảnh'
+ }
 }))
 function loadPhotos(){document.querySelectorAll('[data-photo]').forEach(el=>observer.observe(el))}
 function clearPhotos(){observer.disconnect();images.forEach(p=>p.then(url=>URL.revokeObjectURL(url)).catch(()=>{}));images.clear()}
@@ -93,20 +99,20 @@ function render(){
   $('#enrich').onclick=()=>enrichAll(list,sources)
  }
  observer.disconnect()
- $('#grid').innerHTML=rows.map(({p,r})=>'<article tabindex="0">'+pic(p)+'<span class="count">'+icon('chat')+p.reviews.length+' review</span><button aria-label="Lưu hồ sơ" aria-pressed="'+saved.has(p.id)+'" class="save '+(saved.has(p.id)?'saved':'')+'">'+icon('save')+'</button><div class="identity"><b>'+esc(p.name)+'</b><span>@'+p.id+'</span></div></div><div class="body">'+info(p)+'<div class="review"><div class="meta">'+icon('chat')+(tab===1?'AE Check Verify':'Review mới nhất')+'<small>'+(r?date(r.date):'')+'</small></div><div class="excerpt">'+esc(r?.text||'Chưa có review khớp')+'</div></div></div></article>').join('')||'<div class="empty">'+(tab===2&&!saved.size?'Nhấn biểu tượng lưu trên thẻ để giữ hồ sơ trong phiên này.':!list.length?'Chưa nhận diện được hồ sơ có một @username. Kiểm tra lại nhóm.':'Không tìm thấy kết quả. <button id="reset">Xóa bộ lọc</button>')+'</div>'
+ $('#grid').innerHTML=rows.map(({p,r})=>'<article tabindex="0">'+pic(p)+'<span class="count">'+icon('chat')+p.reviews.length+' review</span><button aria-label="Lưu hồ sơ" aria-pressed="'+saved.has(p.id)+'" class="save '+(saved.has(p.id)?'saved':'')+'">'+icon('save')+'</button><div class="identity"><b>'+esc(p.name)+'</b><span>@'+p.id+'</span></div></div><div class="body">'+info(p)+'<div class="review"><div class="meta">'+icon('chat')+(tab===1?'AE Check Verify':'Review mới nhất')+'<small>'+(r?date(r.date):'')+'</small></div><div class="excerpt">'+esc(r?.text||'Chưa có review khớp')+'</div></div></div></article>').join('')||'<div class="empty">'+(tab===2&&!saved.size?'Nhấn biểu tượng lưu trên thẻ để giữ hồ sơ trên thiết bị này.':!list.length?'Chưa nhận diện được hồ sơ có một @username. Kiểm tra lại nhóm.':'Không tìm thấy kết quả. <button id="reset">Xóa bộ lọc</button>')+'</div>'
  if($('#reset'))$('#reset').onclick=reset
  document.querySelectorAll('article').forEach((el,i)=>{
   const {p,r}=rows[i]
   el.onclick=()=>detail(p,r)
   el.onkeydown=e=>{if(e.key==='Enter'&&e.target===el)detail(p,r)}
-  el.querySelector('button').onclick=e=>{e.stopPropagation();saved.has(p.id)?saved.delete(p.id):saved.add(p.id);render()}
+  el.querySelector('button').onclick=e=>{e.stopPropagation();saved.has(p.id)?saved.delete(p.id):saved.add(p.id);render();persist()}
  })
  loadPhotos()
 }
 function detail(p,r){
- modal('<h2>'+esc(p.name)+'</h2>'+pic(p)+'</div>'+info(p)+'<p>'+(list===demo?'@'+p.id+' · Hồ sơ minh họa':'<a href="https://t.me/'+p.id+'" target="_blank" rel="noopener">@'+p.id+'</a>')+'</p>'+p.photos.slice(1).map(key=>'<div class="pic" data-photo="'+key+'"></div>').join('')+(p.text?'<details><summary>Bài gốc · '+date(p.date)+'</summary><p>'+esc(p.text)+'</p></details>':'')+'<h3>Review ('+p.reviews.length+')</h3>'+p.reviews.map(m=>'<div class="full"><small>'+date(m.date)+(r===m&&tab===1?' · Đang xem':'')+'</small><p>'+esc(m.text)+'</p></div>').join(''))
+ modal('<h2>'+esc(p.name)+'</h2>'+pic(p)+'</div>'+info(p)+'<p>'+(list===demo?'@'+p.id+' · Hồ sơ minh họa':'<a href="https://t.me/'+p.id+'" target="_blank" rel="noopener">@'+p.id+'</a>')+'</p>'+(p.text?'<details><summary>Bài gốc · '+date(p.date)+'</summary><p>'+esc(p.text)+'</p></details>':'')+'<h3>Review ('+p.reviews.length+')</h3>'+p.reviews.map(m=>'<div class="full"><small>'+date(m.date)+(r===m&&tab===1?' · Đang xem':'')+'</small><p>'+esc(m.text)+'</p></div>').join(''))
  loadPhotos()
- if(list!==demo)sourcePanel(p)
+ if(list!==demo){galleryPanel(p);sourcePanel(p)}
  if(tab===1)panel.querySelectorAll('.full')[p.reviews.indexOf(r)]?.scrollIntoView()
 }
 $('#filters').oninput=render
@@ -147,7 +153,7 @@ async function api(action,data={}){
  const context=panel.firstElementChild
  const batch=enrichAll.batch
  for(let attempt=0;;attempt++){
-  if(['search','bio','schedule','topic'].includes(action)){
+  if(['search','bio','schedule','topic','profileMedia'].includes(action)){
    const planned=Math.max(nextLookup,Date.now())
    nextLookup=planned+(action==='topic'?300:1100)
    if(planned>Date.now())await sleep(planned-Date.now())
@@ -169,7 +175,7 @@ async function api(action,data={}){
 }
 async function requestTelegram(action,data){
  if(!local){
-  const web=await import('./browser.bundle.js?v=wait1')
+  const web=await import('./browser.bundle.js?v=gallery')
   return web.api(action,data,secret)
  }
  const res=await fetch('/api/'+action,{method:'POST',headers:{'X-Local':token,'Content-Type':'application/json'},body:JSON.stringify(data)})
@@ -195,7 +201,7 @@ function phoneScreen(s){
   '<label>Mã xác nhận<input id="entry" type="text" inputmode="'+(s.words?'text':'numeric')+'" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></label>':
   '<label>Số điện thoại<input id="entry" type="tel" autocomplete="tel" placeholder="09xx xxx xxx hoặc +84…" required></label>'
  const intro=isCode?'Kiểm tra '+esc(s.via)+' cho số kết thúc bằng '+esc(s.end)+'. Quay lại tab này để nhập mã.':'Dùng số đã đăng ký Telegram. Telegram sẽ chọn cách gửi mã xác nhận.'
- modal('<h2>'+(isCode?'Nhập mã xác nhận':'Đăng nhập Telegram')+'</h2><p>'+intro+'</p>'+input+'<div class="actions"><button class="primary" id="continue">'+(isCode?'Xác nhận':'Nhận mã')+'</button><button id="switch">'+(isCode?'Đổi số':'Dùng mã QR')+'</button></div>'+(isCode&&s.retryAt?'<button id="resend">Gửi lại mã</button>':'')+'<p><small>Phiên chỉ lưu trong bộ nhớ của tab này. Không chia sẻ mã đăng nhập với người khác.</small></p>')
+ modal('<h2>'+(isCode?'Nhập mã xác nhận':'Đăng nhập Telegram')+'</h2><p>'+intro+'</p>'+input+'<div class="actions"><button class="primary" id="continue">'+(isCode?'Xác nhận':'Nhận mã')+'</button><button id="switch">'+(isCode?'Đổi số':'Dùng mã QR')+'</button></div>'+(isCode&&s.retryAt?'<button id="resend">Gửi lại mã</button>':'')+'<p><small>Phiên và dữ liệu được lưu trên thiết bị này. Đăng xuất để xóa. Không chia sẻ mã đăng nhập với người khác.</small></p>')
  const field=$('#entry')
  async function submit(action,data){
   const buttons=[...panel.querySelectorAll('button')]
@@ -248,7 +254,7 @@ function login(s){
   bind('#verify',async()=>login(await api('password',{password:$('#pass').value})))
   $('#pass').onkeydown=e=>{if(e.key==='Enter')$('#verify').click()}
  }else if(['starting','qr','loading'].includes(s.phase)){
-  modal('<h2>Quét mã đăng nhập</h2><p>Telegram → Cài đặt → Thiết bị → Liên kết thiết bị máy tính.</p>'+(s.image?'<img class="qr" alt="QR Telegram" src="data:image/svg+xml;base64,'+s.image+'">':s.phase==='loading'?'Đang tải danh sách nhóm…':'Đang tạo mã…')+'<button id="out">Hủy</button>')
+  modal('<h2>Quét mã đăng nhập</h2><p>Telegram → Cài đặt → Thiết bị → Liên kết thiết bị máy tính.</p><small>Phiên và dữ liệu được lưu trên thiết bị. Đăng xuất để xóa.</small>'+(s.image?'<img class="qr" alt="QR Telegram" src="data:image/svg+xml;base64,'+s.image+'">':s.phase==='loading'?'Đang tải danh sách nhóm…':'Đang tạo mã…')+'<button id="out">Hủy</button>')
   if(!local&&s.configured&&s.phase!=='loading'){
    panel.insertAdjacentHTML('beforeend','<button class="secondary" id="usePhone">Dùng số điện thoại</button>')
    bind('#usePhone',async()=>{
@@ -266,72 +272,96 @@ function login(s){
   bind('#qr',async()=>login(await api('login')))
   bind('#manual',()=>login({...s,configured:false}))
  }else{
-  modal('<h2>Đăng nhập Telegram</h2><p>'+(s.phase==='expired'?'Mã đã hết hạn. ':'')+'Lấy thông tin ứng dụng tại <a target="_blank" rel="noopener" href="https://my.telegram.org">my.telegram.org</a> → API development tools. Phiên chỉ nằm trong bộ nhớ. Hãy đăng xuất trước khi đóng trang.</p><label>API ID<input id="id" inputmode="numeric" autocomplete="off"></label><label>API Hash<input id="hash" type="password" autocomplete="off"></label><button class="primary" id="qr">Tạo mã QR</button>')
+  modal('<h2>Đăng nhập Telegram</h2><p>'+(s.phase==='expired'?'Mã đã hết hạn. ':'')+'Lấy thông tin ứng dụng tại <a target="_blank" rel="noopener" href="https://my.telegram.org">my.telegram.org</a> → API development tools. Đăng xuất để xóa phiên và dữ liệu trên thiết bị này.</p><label>API ID<input id="id" inputmode="numeric" autocomplete="off"></label><label>API Hash<input id="hash" type="password" autocomplete="off"></label><button class="primary" id="qr">Tạo mã QR</button>')
   bind('#qr',async()=>login(await api('login',{id:$('#id').value.trim(),hash:$('#hash').value.trim()})))
  }
  if(s.warning)$('#error').textContent=s.warning
- if($('#out'))bind('#out',async()=>{await api('logout');clearPhotos();location.reload()})
+ if(s.phase==='ready'&&snapshot){
+  const button=document.createElement('button')
+  button.textContent='Quét lại toàn bộ'
+  button.onclick=()=>sync(sources,false,true)
+  panel.querySelector('.actions').append(button)
+ }
+ if($('#out'))bind('#out',async()=>{
+  loggingOut=true
+  enrichAll.batch=Symbol()
+  try{
+   await api('logout')
+   clearPhotos()
+   await archive.clear()
+   location.reload()
+  }catch(e){loggingOut=false;throw e}
+ })
 }
-async function sync(ids){
- modal('<h2>Đang đồng bộ…</h2><p>Đang đọc các nguồn Telegram đã chọn.</p>')
+let snapshot=null,syncing=false,loggingOut=false
+const notice=text=>{$('#subtitle').textContent=text}
+async function persist(){
+ if(!snapshot||!account?.uid||loggingOut)return
  try{
-  let payload
-  if(local&&account.configured===undefined){
-   const [a,b,...extras]=ids
-   if(!a)throw Error('Chọn bảng vàng.')
-   const second=b||extras.find(Boolean)
-   if(!second)throw Error('Máy chủ cũ cần hai nguồn. Khởi động lại start.cmd để dùng bản mới.')
-   payload=await api('sync',{sources:[a,second]})
-   const tag=(rows,id)=>rows.map(m=>({...m,source:account.choices.find(x=>x[0]===id)?.[1]}))
-   payload.profiles=tag(payload.profiles,a)
-   if(!b){
-    payload.profiles.push(...tag(payload.reviews,second))
-    payload.reviews=[]
-   }
-   for(const id of extras.filter(id=>id&&id!==second&&id!==a)){
-    const extra=await api('sync',{sources:[a,id]})
-    payload.profiles.push(...tag(extra.reviews,id))
-   }
-  }else payload=await api('sync',{sources:ids})
-  if(payload.phase&&!payload.profiles)throw Error('Phiên đã hết hạn. Hãy đăng nhập lại.')
-  if(!payload.references){
-   const name=account.choices.find(x=>x[0]===ids[0])?.[1]
-   payload.references=payload.profiles.filter(m=>m.source!==name)
-   payload.profiles=payload.profiles.filter(m=>m.source===name)
+  snapshot.saved=[...saved]
+  await archive.put(account.uid,'snapshot',snapshot)
+ }catch{notice('Không lưu được dữ liệu. Kiểm tra dung lượng trình duyệt.')}
+}
+async function restoreDashboard(){
+ try{
+  const s=await api('state')
+  if(s.revoked)await archive.clear()
+  if(s.phase!=='ready'){
+   if(secret||s.phase!=='off'||location.hash==='#login')login(s)
+   return
   }
-  account.topicSupport=Array.isArray(payload.topics)
-  let skipped=0
-  if(payload.topics?.length){
-   const note=panel.querySelector('p')
-   let n=0
-   for(const topic of payload.topics){
-    if(!dlg.open||!note.isConnected)return
-    note.textContent='Đang đọc topic '+(++n)+' / '+payload.topics.length
-    const rows=[]
-    let offset=0,matched=[]
-    do{
-     let page
-     try{page=await api('topic',{group:ids[0],topic:topic.id,offset})}
-     catch(e){
-      if(e.limited||/flood|chờ \d+/i.test(e.message))throw e
-      break
-     }
-     rows.push(...page.rows)
-     matched=topicRows(topic,rows)
-     if(matched.length||!page.next||page.next===offset||!note.isConnected)break
-     offset=page.next
-    }while(dlg.open)
-    if(!matched.length)skipped++
-    payload.profiles.push(...matched)
-   }
+  account={...s,topicSupport:true}
+  const stored=s.uid&&await archive.get(s.uid,'snapshot')
+  if(!stored||!stored.sources.filter(Boolean).every(id=>s.choices.some(([k])=>id===k))){
+   login(s)
+   return
   }
-  const next=parse(payload)
-  clearPhotos()
-  if(ids.join()!==sources.join())saved.clear()
-  sources=ids;list=next;stamp=date(Date.now());tab=0;reset();dlg.close()
-  $('#subtitle').textContent=payload.topics?.length?payload.topics.length+' topic · '+skipped+' chưa xác định được @username':'Hồ sơ từ Bảng vàng · Đối chiếu theo @username'
-  if(account.topicSupport&&next.some(p=>!p.price))enrichAll(next.filter(p=>!p.price),ids)
- }catch(e){if(dlg.open){login(account);fail(e)}}
+  snapshot=stored
+  saved=new Set(stored.saved)
+  list=stored.items
+  sources=stored.sources
+  stamp=date(stored.updated)
+  reset()
+  notice('Đã mở dữ liệu đã lưu · Đang kiểm tra tin mới…')
+  await sync(sources,true)
+ }catch{notice('Không khôi phục được phiên. Kiểm tra mạng và bấm Đăng nhập Telegram.')}
+}
+async function sync(ids,background=false,full=false){
+ if(syncing||loggingOut)return
+ syncing=true
+ enrichAll.batch=Symbol()
+ const previous=!full&&snapshot&&ids.join()===sources.join()?snapshot:null
+ if(!background)modal('<h2>Đang đồng bộ…</h2><p>Đang đọc các nguồn Telegram đã chọn.</p>')
+ const note=background?null:panel.querySelector('p')
+ const cancelled=()=>loggingOut||(!background&&(!dlg.open||!note.isConnected))
+ try{
+  const payload=await api('sync',{sources:ids,marks:cursors(previous)})
+  if(!payload.profiles||!account.uid)throw Error('Hãy mở bản mới trên Pages hoặc khởi động lại máy chủ cục bộ.')
+  payload.sources=ids
+  const result=await collectDelta(payload,previous,async(topic,offset,minId)=>{
+   if(cancelled())throw new DOMException('Đã hủy','AbortError')
+   return api('topic',{group:ids[0],topic,offset,minId})
+  },(n,total)=>{
+   if(cancelled())throw new DOMException('Đã hủy','AbortError')
+   if(note)note.textContent='Đang kiểm tra topic '+n+' / '+total
+  })
+  if(cancelled())return
+  if(ids.join()!==sources.join()){saved.clear();clearPhotos()}
+  account.topicSupport=true
+  snapshot=result
+  sources=ids
+  list=result.items
+  stamp=date(result.updated)
+  if(!background){tab=0;reset();dlg.close()}else render()
+  notice((previous?result.count+' tin mới':list.length+' hồ sơ')+' · '+result.skipped+' topic chưa rõ tài khoản'+(result.failed?' · '+result.failed+' topic lỗi, sẽ thử lại':''))
+  await persist()
+  const missing=list.filter(p=>!p.price&&!p.lookedUp&&!previous?.items.some(old=>old.id===p.id))
+  if(missing.length&&!loggingOut)enrichAll(missing,ids)
+ }catch(e){
+  if(cancelled())return
+  if(background)notice('Đang dùng dữ liệu đã lưu · Chưa cập nhật được. Bấm Cập nhật để thử lại.')
+  else{login(account);fail(e)}
+ }finally{syncing=false}
 }
 $('#account').onclick=async()=>{
  try{
@@ -342,7 +372,7 @@ $('#account').onclick=async()=>{
   if(dlg.open)login(next)
  }catch(e){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}
 }
-if(local||secret)api('state').then(s=>{if(secret||s.phase!=='off'||location.hash==='#login')login(s)}).catch(e=>{if(secret){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}})
+if(local||secret||localStorage.getItem('telescope-telegram-v1'))restoreDashboard()
 function extraSources(s){
  return [0,1,2].map(i=>{
   const label='Check Verify Hà Nội'+(i?' '+i:'')
@@ -367,7 +397,7 @@ function sourcePanel(p){
  if(account.topicSupport){
   box.insertAdjacentHTML('afterbegin','<button class="secondary" id="findPrice">Tra giá @'+p.id+' trong nhóm và bio</button>')
   bind('#findPrice',async()=>{
-   await enrich(p,sources,true)
+   await enrich(p,sources,true);await persist()
    if(box.isConnected){render();detail(p)}
   })
  }
@@ -399,7 +429,7 @@ function sourcePanel(p){
   $('#error').textContent=''
   p.bioData=await api('bio',{username:p.id})
   if(!p.bioData?.bio&&!('linked' in p.bioData))throw Error('Cần cập nhật máy chủ cục bộ hoặc mở bản Pages mới.')
-  showBio()
+  showBio();await persist()
  })
  bind('#lookup',async()=>{
   $('#error').textContent=''
@@ -410,7 +440,7 @@ function sourcePanel(p){
   if(select.value!==group)return
   p.booking=group
   p.result={...result,name}
-  showSchedule()
+  showSchedule();await persist()
  })
 }
 async function enrich(p,ids,force=false){
@@ -418,13 +448,13 @@ async function enrich(p,ids,force=false){
   const data=await api('search',{group,username:p.id})
   for(const m of data.rows){
    const matches=handles(m).filter(id=>list.some(item=>item.id===id))
-   if(matches.length===1&&matches[0]===p.id)addReference(p,m)
+   if(matches.length===1&&matches[0]===p.id)addReference(p,{...m,extra:true})
   }
  }
  if(p.price&&!force)return
  const b=p.bioData=await api('bio',{username:p.id})
  const now=Date.now()
- addReference(p,{text:b.bio,source:'Bio @'+p.id,date:now})
+ addReference(p,{extra:true,text:b.bio,source:'Bio @'+p.id,date:now})
  const links=(b.bio.match(/t\.me\/(?:\+|joinchat\/)[\w-]+/gi)||[]).map(x=>'https://'+x)
  const names=handles({text:b.bio}).filter(x=>x!==p.id).map(x=>'@'+x)
  const targets=[...new Set([...links,...names,b.linked].filter(Boolean))]
@@ -434,7 +464,7 @@ async function enrich(p,ids,force=false){
    const source=result.name||'Kênh từ bio'
    const rows=[{text:result.about,date:now},...result.rows]
    const hasPrice=rows.some(m=>prices(m.text).length)
-   for(const m of rows)if(prices(m.text).length)addReference(p,{...m,source})
+   for(const m of rows)if(prices(m.text).length)addReference(p,{...m,source,extra:true})
    if(!p.result||hasPrice){p.result=result;p.booking=group}
    if(hasPrice)break
   }catch(e){
@@ -458,16 +488,126 @@ async function enrichAll(items,ids){
  for(const p of items){
   if(stopped||ids!==sources||batch!==enrichAll.batch)break
   label.textContent='Đang tra nhóm và bio · '+(++n)+' / '+items.length
-  try{await enrich(p,ids)}catch(e){
+  try{await enrich(p,ids);p.lookedUp=true}catch(e){
    failed++
    if(e.limited||/flood|chờ \d+/i.test(e.message)){stopped=true;break}
   }
-  if(n%5===0&&ids===sources)render()
+  if(n%5===0&&ids===sources){render();await persist()}
  }
  if(ids!==sources||batch!==enrichAll.batch){status.remove();return}
  render()
+ await persist()
  label.textContent=(stopped?'Đã dừng':'Đã tra cứu')+' · '+n+' hồ sơ · '+failed+' lỗi'
  const btn=status.querySelector('button')
  btn.textContent='Đóng'
  btn.onclick=()=>status.remove()
+}
+let previewQueue=Promise.resolve()
+async function getMedia(key,full=false){
+ const uid=account?.uid
+ const id=(full?'full:':'thumb:')+key
+ if(uid){
+  const cached=await archive.get(uid,id).catch(()=>null)
+  if(cached)return cached
+ }
+ const download=async()=>{
+  if(loggingOut||uid!==account?.uid)throw Error('Phiên đã đóng.')
+  const blob=await api('photo',{key,full})
+  if(!(blob instanceof Blob)||!blob.size)throw Error('Không tải được tệp.')
+  if(!loggingOut&&uid&&uid===account?.uid&&blob.type.startsWith('image/')){
+   await archive.put(uid,id,blob).catch(()=>{})
+  }
+  return blob
+ }
+ if(full)return download()
+ const task=previewQueue.then(download)
+ previewQueue=task.catch(()=>{})
+ return task
+}
+function galleryPanel(p){
+ const box=document.createElement('section')
+ box.className='gallery'
+ panel.querySelector('.line').after(box)
+ box.innerHTML='<div class="line"><h3>Ảnh và video</h3><button class="secondary" id="refreshMedia">Làm mới</button></div><div class="actions"></div><small role="status"></small><div class="tiles"></div>'
+ let filter='Tất cả'
+ const status=box.querySelector('small')
+ const tiles=box.querySelector('.tiles')
+ const filters=box.querySelector('.actions')
+ function draw(){
+  const all=[...(p.accountMedia||[]),...(p.gallery||[])]
+  filters.replaceChildren()
+  const groups={'Tất cả':all,'Ảnh':all.filter(x=>!x.video),'Video':all.filter(x=>x.video)}
+  for(const [name,items] of Object.entries(groups)){
+   const button=document.createElement('button')
+   button.textContent=name+' · '+items.length
+   button.setAttribute('aria-pressed',String(name===filter))
+   button.onclick=()=>{filter=name;draw()}
+   filters.append(button)
+  }
+  const selected=groups[filter]
+  tiles.innerHTML=selected.map((m,i)=>'<button class="tile" data-photo="'+esc(m.key)+'" aria-label="'+(m.video?'Phát video':'Xem ảnh')+' '+(i+1)+'">'+(m.video?'<b>▶</b>':'')+'<span>'+esc(m.source||'Bài đăng')+'</span></button>').join('')||'<small>Chưa có nội dung hiển thị.</small>'
+  tiles.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>openViewer(selected,i))
+  if(p.mediaUpdated)status.textContent='Ảnh hồ sơ cập nhật '+date(p.mediaUpdated)
+  loadPhotos()
+ }
+ async function refresh(){
+  const button=box.querySelector('#refreshMedia')
+  button.disabled=true
+  status.textContent='Đang đọc hồ sơ Telegram…'
+  try{
+   const entries=await api('profileMedia',{username:p.id})
+   if(!Array.isArray(entries))throw Error()
+   p.accountMedia=entries
+   p.mediaUpdated=Date.now()
+   const current=list.find(x=>x.id===p.id)
+   if(current&&current!==p){current.accountMedia=entries;current.mediaUpdated=p.mediaUpdated}
+   await persist()
+   if(box.isConnected)draw()
+  }catch{status.textContent='Chưa tải được ảnh hồ sơ. Hãy thử lại sau.'}
+  finally{button.disabled=false}
+ }
+ box.querySelector('#refreshMedia').onclick=refresh
+ draw()
+ if(!p.mediaUpdated)refresh()
+}
+function openViewer(items,index){
+ const viewer=document.createElement('dialog')
+ viewer.className='viewer'
+ viewer.innerHTML='<div class="line"><button aria-label="Trước">‹</button><small></small><button aria-label="Sau">›</button><button aria-label="Đóng">×</button></div><div class="stage"></div><p></p>'
+ document.body.append(viewer)
+ const [prev,next,close]=viewer.querySelectorAll('button')
+ const stage=viewer.querySelector('.stage')
+ let url,sequence=0
+ function free(){
+  stage.querySelector('video')?.pause()
+  stage.replaceChildren()
+  if(url)URL.revokeObjectURL(url)
+  url=null
+ }
+ async function show(i){
+  index=(i+items.length)%items.length
+  const m=items[index],ticket=++sequence
+  free()
+  viewer.querySelector('small').textContent=(index+1)+' / '+items.length
+  viewer.querySelector('p').textContent=(m.source||'Bài đăng')+(m.date?' · '+date(m.date):'')
+  stage.textContent='Đang tải…'
+  try{
+   const blob=await getMedia(m.key,true)
+   if(ticket!==sequence||!viewer.open)return
+   const video=blob.type.startsWith('video/')
+   const el=document.createElement(video?'video':'img')
+   if(video){el.controls=true;el.playsInline=true;el.autoplay=true}
+   else el.alt='Ảnh '+(index+1)
+   el.onerror=()=>{if(ticket===sequence)stage.textContent='Trình duyệt không mở được tệp này.'}
+   el.src=url=URL.createObjectURL(blob)
+   stage.replaceChildren(el)
+  }catch{if(ticket===sequence)stage.textContent='Không tải được nội dung. Hãy làm mới thư viện.'}
+ }
+ prev.onclick=()=>show(index-1)
+ next.onclick=()=>show(index+1)
+ close.onclick=()=>viewer.close()
+ viewer.onkeydown=e=>{if(e.target.tagName==='VIDEO')return;if(e.key==='ArrowLeft')prev.click();if(e.key==='ArrowRight')next.click()}
+ viewer.onclose=()=>{sequence++;free();viewer.remove()}
+ viewer.showModal()
+ show(index)
 }

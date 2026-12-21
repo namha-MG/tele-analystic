@@ -29,6 +29,7 @@ jobs:
           pip install -r requirements.txt
           python -m unittest -v
           pnpm install --frozen-lockfile --ignore-scripts
+          node test-cache.js
           node test-wait.js
       - run: node build.mjs
         env:

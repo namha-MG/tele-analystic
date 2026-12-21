@@ -27,8 +27,7 @@ function topicRows(topic,rows){
   return !ids.length||ids.includes(id)
  })
  if(!posts.length)posts.push({text:topic.title,date:topic.date})
- const photo=posts.find(m=>m.photo)?.photo
- return posts.map(m=>({...m,owner:id,topic:topic.title,source:'Bảng vàng · '+topic.title,photo:m.photo||photo||''}))
+ return posts.map(m=>({...m,owner:id,topic:topic.title,source:'Bảng vàng · '+topic.title}))
 }
 function addReference(p,m){
  const rates=prices(m.text)
@@ -68,6 +67,20 @@ function parse({profiles,reviews,references=[]}){
  for(const m of reviews.sort((a,b)=>b.date-a.date)){
   const ids=handles(m).filter(id=>map.has(id))
   if(ids.length===1)map.get(ids[0]).reviews.push(m)
+ }
+ const media=new Map()
+ for(const m of profiles)if(m.photo)media.set(m.photo,{key:m.photo,video:!!m.video,date:m.date,source:m.source})
+ for(const p of map.values()){
+  p.gallery=new Map(p.photos.map(key=>[key,media.get(key)||{key,source:'Bài đăng'}]))
+ }
+ for(const m of profiles){
+  if(!m.photo)continue
+  const ids=m.owner?[m.owner]:handles(m)
+  if(ids.length===1)map.get(ids[0])?.gallery.set(m.photo,media.get(m.photo))
+ }
+ for(const p of map.values()){
+  p.gallery=[...p.gallery.values()].sort((a,b)=>b.date-a.date)
+  p.photos=p.gallery.map(m=>m.key)
  }
  return [...map.values()]
 }

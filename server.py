@@ -5,6 +5,7 @@ import qrcode
 from qrcode.image.svg import SvgPathImage
 from telethon import TelegramClient, errors, functions, types
 from telethon.sessions import MemorySession
+import os
 
 HOST = '127.0.0.1:8765'
 token = secrets.token_urlsafe(32)
@@ -12,6 +13,8 @@ client = task = None
 state = {'phase':'off'}
 groups, photos = {}, {}
 lock = asyncio.Lock()
+session_file = Path(os.getenv('LOCALAPPDATA',Path.home()))/'TeleScope'/'telegram.session'
+avatars = {}
 
 def defaults():
     try:
@@ -35,7 +38,7 @@ def update(phase, **fields):
 
 async def connected():
     me = await client.get_me()
-    update('loading', name=me.first_name or 'Telegram')
+    update('loading', name=me.first_name or 'Telegram',uid=str(me.id))
     try:
         await dialogs()
     except Exception as e:
@@ -94,20 +97,22 @@ async def stop():
     task = client = None
     groups.clear()
     photos.clear()
+    avatars.clear()
     update('off')
 
 async def messages(key,limit,images,**filters):
     rows = []
     async for m in client.iter_messages(groups[key],limit=limit,**filters):
-        if not m.raw_text and not (images is not None and m.photo):
+        has_media = images is not None and (m.photo or m.video) and not getattr(m.media,'ttl_seconds',None)
+        if not m.raw_text and not has_media:
             continue
         photo = ''
-        if images is not None and m.photo:
+        if has_media:
             photo = f'{key}_{m.id}'
             images[photo] = m
         links = [getattr(e,'url','') for e in (m.entities or [])]
         rows.append(dict(text=m.raw_text or '', source=groups[key].title, date=int(m.date.timestamp()*1000),
-                         messageId=m.id,links=links, album=str(m.grouped_id or ''),photo=photo))
+                         messageId=m.id,groupId=key,video=bool(photo and m.video),links=links, album=str(m.grouped_id or ''),photo=photo))
     return rows
 
 async def forum_topics(entity):
@@ -121,12 +126,73 @@ async def forum_topics(entity):
         if not fresh:
             break
         for t in fresh:
-            topics[t.id] = dict(id=t.id,title=t.title,date=int(t.date.timestamp()*1000))
+            topics[t.id] = dict(id=t.id,title=t.title,date=int(t.date.timestamp()*1000),head=t.top_message)
         last = fresh[-1]
         offset,topic_id = last.top_message,last.id
         date = last.date if page.order_by_create_date else next(
             (m.date for m in page.messages if m.id==offset and getattr(m,'date',None)),last.date)
     return list(topics.values())
+
+def make_client(data):
+    session=MemorySession()
+    if data==defaults():
+        session_file.parent.mkdir(parents=True,exist_ok=True)
+        session=str(session_file)
+    return TelegramClient(session,int(data['id']),data['hash'],device_model='Tele Analytic Local',
+                          connection_retries=1,flood_sleep_threshold=0)
+
+async def restore(app):
+    global client
+    if session_file.is_file() and defaults():
+        client=make_client(defaults())
+        await client.connect()
+        if await client.is_user_authorized():
+            await connected()
+
+async def profile_media(username):
+    if not re.fullmatch('[a-zA-Z][a-zA-Z0-9_]{3,31}',username):
+        raise ValueError('Username không hợp lệ.')
+    result=[]
+    async for photo in client.iter_profile_photos('@'+username):
+        key=f'@{username}:{photo.id}'
+        avatars[key]=photo
+        result.append(dict(key=key,video=bool(photo.video_sizes),source='Hồ sơ Telegram',
+                           date=int(photo.date.timestamp()*1000)))
+    return result
+
+async def media_response(data):
+    key=data['key']
+    full=data.get('full',False)
+    if key.startswith('@'):
+        name,_,pid=key.partition(':')
+        if not pid:
+            body=await client.download_profile_photo(name,bytes)
+            if not body:
+                raise web.HTTPNotFound()
+            return web.Response(body=body,content_type='image/jpeg')
+        if key not in avatars:
+            await profile_media(name[1:])
+        media=avatars.get(key)
+        video=bool(media and media.video_sizes)
+    else:
+        media=photos.get(key)
+        if not media:
+            group,mid=key.split('_')
+            media=await client.get_messages(groups[group],ids=int(mid))
+        video=bool(media and media.video)
+    if not media or getattr(getattr(media,'media',None),'ttl_seconds',None):
+        raise web.HTTPNotFound()
+    thumb=None
+    if not full:
+        sizes=(media.video.thumbs if getattr(media,'video',None) else getattr(getattr(media,'photo',media),'sizes',None)) or []
+        sizes=[s for s in sizes if isinstance(s,(types.PhotoSize,types.PhotoSizeProgressive))]
+        if not sizes:
+            raise web.HTTPNotFound()
+        thumb=next((s for s in sizes if s.type=='m'),sizes[-1]).type
+    body=await client.download_media(media,bytes,thumb=thumb)
+    if not body:
+        raise web.HTTPNotFound()
+    return web.Response(body=body,content_type='video/mp4' if full and video else 'image/jpeg')
 
 async def api(request):
     global client,task
@@ -146,8 +212,7 @@ async def api(request):
                 if not re.fullmatch(r'\d{1,10}',data.get('id','')) or not re.fullmatch(r'[a-fA-F0-9]{32}',data.get('hash','')):
                     raise ValueError('Kiểm tra API ID và API Hash (32 ký tự).')
                 await stop()
-                client = TelegramClient(MemorySession(),int(data['id']),data['hash'],
-                    device_model='Tele Analytic Local',connection_retries=1,flood_sleep_threshold=0)
+                client = make_client(data)
                 await client.connect()
                 update('starting')
                 task = asyncio.create_task(scan())
@@ -201,7 +266,7 @@ async def api(request):
                             rows.append(dict(text=pin.raw_text,date=int(pin.date.timestamp()*1000),source=entity.title))
                     return web.json_response(dict(name=entity.title,about=full.about or '',rows=rows))
                 elif action=='topic':
-                    rows = await messages(data['group'],100,photos,reply_to=int(data['topic']),offset_id=int(data.get('offset',0)))
+                    rows = await messages(data['group'],100,photos,reply_to=int(data['topic']),offset_id=int(data.get('offset',0)),min_id=int(data.get('minId',0)))
                     return web.json_response(dict(rows=rows,next=rows[-1]['messageId'] if rows else 0))
                 elif action=='search':
                     rows = await messages(data['group'],50,None,search='@'+data['username'])
@@ -213,20 +278,22 @@ async def api(request):
                         raise ValueError('Chọn bảng vàng và các nguồn khác nhau.')
                     images = {}
                     topics = await forum_topics(groups[a])
-                    profiles = [] if topics else await messages(a,500,images)
+                    async def history(key,limit,media):
+                        mark=int(data.get('marks',{}).get(key,0))
+                        return await messages(key,None if mark else limit,media,min_id=mark)
+                    profiles = [] if topics else await history(a,500,images)
                     references = []
-                    reviews = await messages(b,1000,None) if b else []
+                    reviews = await history(b,1000,None) if b else []
                     for key in extra:
                         if key:
-                            references.extend(await messages(key,500,images))
+                            references.extend(await history(key,500,images))
                     photos.clear()
                     photos.update(images)
                     return web.json_response(dict(profiles=profiles,reviews=reviews,topics=topics,references=references))
+                elif action=='profileMedia':
+                    return web.json_response(await profile_media(data['username']))
                 elif action=='photo':
-                    m = photos.get(data['key'])
-                    if not m:
-                        raise web.HTTPNotFound()
-                    return web.Response(body=await client.download_media(m,bytes,thumb=-1),content_type='image/jpeg')
+                    return await media_response(data)
             return public_state()
         except web.HTTPException:
             raise
@@ -249,13 +316,18 @@ async def home(request):
         return web.Response(text=f.read().replace('LOCAL_TOKEN',token),content_type='text/html')
 
 async def cleanup(app):
-    await stop()
+    if task and not task.done():
+        task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
+    if client:
+        await client.disconnect()
 
 app=web.Application(middlewares=[local])
 app.router.add_get('/',home)
-for path in ['app.js','style.css','data.js','portraits.png']:
+for path in ['app.js','style.css','data.js','cache.js','portraits.png']:
     app.router.add_get('/'+path,lambda request,p=path:web.FileResponse(p))
 app.router.add_post('/api/{action}',api)
+app.on_startup.append(restore)
 app.on_cleanup.append(cleanup)
 if __name__=='__main__':
     web.run_app(app,host='127.0.0.1',port=8765,access_log=None)

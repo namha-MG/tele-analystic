@@ -6,7 +6,13 @@
 
 Mở trang công khai và bấm Đăng nhập Telegram. Trên điện thoại, nhập số đã đăng ký, bấm Nhận mã rồi quay lại cùng tab để nhập mã Telegram gửi. Nếu bật xác minh hai bước, nhập mật khẩu khi được hỏi. Trên máy tính, có thể quét QR hoặc chọn Dùng số điện thoại. Không cần Python hoặc nhập thông tin ứng dụng. Mỗi người dùng tài khoản Telegram riêng. Cấu hình ứng dụng dùng chung có thể được trích xuất từ bản build Pages. Biến PUBLIC_TELEGRAM_APP_KEY được đưa vào mã JavaScript công khai.
 
-Mỗi tab chạy một phiên Telegram trong bộ nhớ và kết nối tới Telegram bằng WebSocket. Đăng xuất trước khi đóng tab. Nếu quên, hãy kết thúc phiên trong Telegram → Thiết bị. Không chia sẻ QR hoặc liên kết riêng. Chỉ sử dụng khi tin cậy mã đang được triển khai. Không tải .env và TeleScope-private.txt lên GitHub.
+Sau khi đăng nhập, trình duyệt lưu phiên Telegram trong IndexedDB. Dùng trình duyệt riêng trên thiết bị tin cậy. Người khác mở cùng hồ sơ trình duyệt có thể sử dụng phiên này. Đăng xuất trong TeleScope để xóa phiên và dữ liệu trên trình duyệt đó. Có thể kết thúc phiên từ Telegram → Thiết bị. Không tải .env, tệp phiên hay thông tin cá nhân lên GitHub.
+
+## Cập nhật và thư viện
+
+Web lưu lần đồng bộ gần nhất, nguồn đã chọn, hồ sơ, review, mục đã lưu và các ảnh đã tải theo tài khoản. Mở lại trên cùng trình duyệt sẽ kiểm tra phiên rồi tự đồng bộ. Khi giữ nguyên bộ nguồn, web đọc tin có ID mới hơn mốc từng nhóm và chỉ mở topic mới hoặc thay đổi. Web vẫn cần kiểm tra danh sách nhóm và topic. Các tin cũ bị sửa hoặc xóa có thể còn trong bản lưu. Chọn tên tài khoản → Quét lại toàn bộ để đọc lại theo giới hạn ban đầu. Đổi bộ nguồn sẽ thay thế bản lưu sau khi đồng bộ thành công.
+
+Mở hồ sơ để xem thư viện ảnh và video từ các bài đã đọc và các ảnh hồ sơ mà tài khoản có quyền xem. Chọn Làm mới để cập nhật danh sách ảnh đại diện. Video tải theo yêu cầu và không lưu lâu dài. Dữ liệu từng thiết bị độc lập và có thể mất nếu xóa dữ liệu trang hoặc trình duyệt dọn dung lượng.
 
 ## Chạy máy chủ riêng trên Windows
 
@@ -14,9 +20,9 @@ Mỗi tab chạy một phiên Telegram trong bộ nhớ và kết nối tới Te
 2. Bấm Đăng nhập Telegram. Lấy API ID và API Hash của chính bạn tại [API development tools](https://my.telegram.org). Hoặc đặt TELEGRAM_API_ID và TELEGRAM_API_HASH trong .env cùng thư mục server.py.
 3. Quét QR từ Telegram → Cài đặt → Thiết bị. Nếu đã bật xác minh hai bước, nhập mật khẩu trên máy.
 4. Chọn nhóm bảng vàng và nhóm review bạn có quyền đọc. Bấm Đồng bộ. Bấm Cập nhật để đọc lại khi cần.
-5. Đăng xuất từ nút tài khoản trước khi đóng máy chủ. Nếu máy chủ bị tắt đột ngột, kiểm tra và kết thúc phiên Tele Analytic Local trong Telegram → Thiết bị.
+5. Với cấu hình mặc định, phiên cục bộ nằm trong %LOCALAPPDATA%/TeleScope/telegram.session. Nếu tự nhập cấu hình khác, phiên chỉ tồn tại trong tiến trình. Bấm Đăng xuất khi muốn kết thúc phiên.
 
-Dùng trên máy riêng. Mọi người dùng trên cùng máy có thể mở trang cục bộ khi máy chủ chạy. Phiên Telegram nằm trong RAM của tiến trình. Đóng tab không đăng xuất. Ảnh, bài đăng và mục đã lưu trên trang mất khi tải lại. Không công khai cổng 8765. Chỉ xử lý nội dung được phép sử dụng.
+Dùng trên máy riêng. Mọi người dùng trên cùng máy có thể mở trang cục bộ khi máy chủ chạy. Đóng tab không đăng xuất. Không công khai cổng 8765. Chỉ xử lý nội dung được phép sử dụng.
 
 ## Giới hạn
 

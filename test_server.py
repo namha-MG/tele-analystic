@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace
 from aiohttp.test_utils import TestClient, TestServer
@@ -7,6 +8,10 @@ import server
 
 class TestLocal(unittest.IsolatedAsyncioTestCase):
     async def test_local_access(self):
+        with patch.object(server,'session_file',Path('unused-test.session')):
+            await self.check_local_access()
+
+    async def check_local_access(self):
         async with TestClient(TestServer(server.app)) as client:
             headers = {'Host':server.HOST}
             page = await client.get('/', headers=headers)
@@ -33,10 +38,9 @@ class TestLocal(unittest.IsolatedAsyncioTestCase):
         async def dialogs():
             self.assertEqual(server.state['phase'], 'loading')
             yield SimpleNamespace(is_group=True,id=-1,entity=None,name='Test')
-        fake = SimpleNamespace(get_me=AsyncMock(return_value=SimpleNamespace(first_name='Test')),iter_dialogs=dialogs)
+        fake = SimpleNamespace(get_me=AsyncMock(return_value=SimpleNamespace(id=12,first_name='Test')),iter_dialogs=dialogs)
         with patch.object(server,'client',fake):
             await server.connected()
             self.assertEqual(server.state['phase'], 'ready')
             self.assertEqual(server.state['choices'], [['-1','Test']])
         await server.stop()
-

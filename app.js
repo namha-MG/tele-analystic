@@ -340,7 +340,7 @@ async function api(action,data={}){
 }
 async function requestTelegram(action,data){
  if(!local){
-  const web=await import('./browser.bundle.js?v=progress1')
+  const web=await import('./browser.bundle.js?v=day1')
   return web.api(action,data,secret,action==='sync'?reportGroup:undefined)
  }
  const res=await fetch('/api/'+action,{method:'POST',headers:{'X-Local':token,'Content-Type':'application/json'},body:JSON.stringify(data)})
@@ -445,7 +445,7 @@ function login(s,settings=false,selected,config,draft){
   const groupOptions=choices.map(([id,n])=>'<option value="'+esc(id)+'">'+esc(n)+'</option>').join('')
   modal('<h2>Cấu hình nhóm · '+esc(s.name)+'</h2><p>Chọn Bảng vàng hoặc thêm nhóm thường. Đổi Bảng vàng sẽ xóa mục đã lưu.</p><div id="baseGroups">'+selectors+'</div>'+
    '<label>Link nhóm review · mỗi dòng một link<textarea rows="3" id="reviewInvite" placeholder="https://t.me/+…"></textarea></label>'+
-   '<h3>Tổng hợp đào</h3><p>Tab này lấy hồ sơ từ nhóm giá và các nhóm thường bên dưới.</p>'+
+   '<h3>Tổng hợp đào</h3><p>Nhóm thường và nhóm giá chỉ lấy tin trong 24 giờ gần nhất. Bảng vàng và các nhóm review giữ toàn bộ lịch sử.</p>'+
    '<div class="actions"><select id="regularChoice" aria-label="Chọn nhóm thường"><option value="">Chọn nhóm đã tham gia</option>'+groupOptions+'</select><button id="addRegular">Thêm nhóm</button></div>'+
    '<label>Nhóm thường · mỗi dòng một link<textarea id="regularLinks" rows="4" placeholder="https://t.me/… | Cầu Giấy"></textarea></label>'+
    '<small>Có thể thêm | Khu vực sau link nếu bài không ghi địa điểm. Xóa dòng để bỏ nhóm. Link lưu riêng trên trình duyệt theo tài khoản. Chỉ đọc nhóm đã tham gia.</small>'+
@@ -559,6 +559,7 @@ async function startDashboard(s){
   login({...s,warning:s.warning||warning},true,ids,stored)
   return
  }
+ if(pruneExpired(stored))await archive.put(s.uid,'snapshot',stored).catch(()=>{})
  snapshot=stored
  saved=new Set(stored.saved)
  if(!ids[0])tab=4
@@ -702,7 +703,7 @@ async function sync(ids,background=false,full=false,config=snapshot){
  const names=new Map(account.choices)
  const [board,review,c,d,e,...extras]=ids
  const order=[board,review,...extras,c,d,e,...regularIds].filter(Boolean)
- syncState={start:Date.now(),groups:new Map(order.map(id=>[id,{name:names.get(id)||id,status:'Đang chờ'}]))}
+ syncState={start:Date.now(),groups:new Map(order.map(id=>[id,{name:(names.get(id)||id)+([c,d,e,...regularIds].includes(id)?' · 24 giờ':''),status:'Đang chờ'}]))}
  syncStep('Đang kết nối Telegram','Chuẩn bị đọc '+[...ids,...regularIds].filter(Boolean).length+' nhóm')
  const timer=setInterval(paintElapsed,1000)
  const cancelled=()=>loggingOut
@@ -845,6 +846,7 @@ async function enrich(p,ids,force=false){
  for(const group of ids.slice(2,5).filter(Boolean)){
   const data=await api('search',{group,username:p.id})
   for(const m of data.rows){
+   if(m.date<Date.now()-86400000)continue
    const matches=handles(m).filter(id=>id===p.id||list.some(item=>item.id===id))
    if(matches.length===1&&matches[0]===p.id)addReference(p,{...m,extra:true})
   }

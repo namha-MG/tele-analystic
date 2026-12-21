@@ -41,11 +41,49 @@ function cursors(snapshot){
  }
  return marks
 }
+function recentSources({sources,regular=[]},now=Date.now()){
+ const ids=new Set([...sources.slice(2,5),...regular.map(g=>g.id)].filter(Boolean))
+ const cutoff=now-86400000
+ return row=>!ids.has(row.groupId)||row.date>=cutoff
+}
+function restoreProfileData(people,oldPeople,keep){
+ const known=new Map((oldPeople||[]).map(p=>[p.id,p]))
+ for(const p of people){
+  const old=known.get(p.id)
+  if(!old)continue
+  for(const k of ['bioData','booking','result','lookedUp','lookupWarning','accountMedia','mediaUpdated'])p[k]=old[k]
+  for(const post of old.posts)if(post.extra&&keep(post))addReference(p,post)
+ }
+}
+function pruneExpired(snapshot){
+ const keep=recentSources(snapshot)
+ const history=snapshot.history.filter(keep)
+ let changed=history.length!==snapshot.history.length
+ for(const p of snapshot.items){
+  const posts=p.posts.filter(keep)
+  if(posts.length!==p.posts.length){
+   changed=true
+   p.posts=posts
+   p.hours=posts.map(m=>hours(m.text)).find(Boolean)||''
+  }
+ }
+ if(!changed&&!snapshot.ordinary?.some(p=>p.posts.some(m=>!keep(m))))return false
+ snapshot.history=history
+ snapshot.reviews=(snapshot.reviews||[]).filter(keep)
+ for(const p of snapshot.items)p.reviews=p.reviews.filter(keep)
+ const prices=snapshot.sources.slice(2,5).filter(Boolean).map(id=>({id}))
+ const ordinary=regularProfiles(history,snapshot.reviews,[...prices,...(snapshot.regular||[])])
+ restoreProfileData(ordinary,snapshot.ordinary,keep)
+ snapshot.ordinary=ordinary
+ return true
+}
 async function collectDelta(payload,previous,readTopic,progress){
  const topics=payload.topics||[]
- const history=combineRows([...payload.profiles,...payload.references,...payload.reviews],previous?.history)
+ const keep=recentSources(payload)
+ const retained=(previous?.history||[]).filter(keep)
+ const history=combineRows([...payload.profiles,...payload.references.filter(keep),...payload.reviews],retained)
  const threads={}
- let count=history.length-(previous?.history.length||0),skipped=0,failed=0,n=0
+ let count=history.length-retained.length,skipped=0,failed=0,n=0
  for(const topic of topics){
   progress(++n,topics.length,topic.title)
   const old=previous?.threads[topic.id]
@@ -90,15 +128,8 @@ async function collectDelta(payload,previous,readTopic,progress){
   references:history.filter(m=>others.includes(m.groupId)&&!isReview(m.text))})
  const regular=payload.regular||[]
  const ordinary=regularProfiles(history,reviews,[...others.map(id=>({id})),...regular])
- for(const [people,oldPeople] of [[items,previous?.items],[ordinary,previous?.ordinary]]){
-  const known=new Map((oldPeople||[]).map(p=>[p.id,p]))
-  for(const p of people){
-   const old=known.get(p.id)
-   if(!old)continue
-   for(const k of ['bioData','booking','result','lookedUp','lookupWarning','accountMedia','mediaUpdated'])p[k]=old[k]
-   for(const post of old.posts)if(post.extra)addReference(p,post)
-  }
- }
+ restoreProfileData(items,previous?.items,keep)
+ restoreProfileData(ordinary,previous?.ordinary,keep)
  return {history,threads,items,ordinary,regular,reviewLinks:payload.reviewLinks||[],reviews,reviewVersion:1,sources:payload.sources,count,skipped,failed,updated:Date.now()}
 }
 if(typeof module!=='undefined')module.exports={combineRows,cursors,collectDelta,archive}

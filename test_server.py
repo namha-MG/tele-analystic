@@ -65,12 +65,17 @@ class TestLocal(unittest.IsolatedAsyncioTestCase):
             result = json.loads((await server.api(request)).text)
             self.assertEqual(result['reviews'], [{'groupId':'-2'},{'groupId':'-3'}])
             self.assertEqual(result['references'], [])
+            self.assertTrue(all(call.kwargs['since'] is None for call in history.call_args_list))
+            request.json.return_value = dict(sources=['-1','-2','-3','',''])
+            await server.api(request)
+            self.assertIsNotNone(history.call_args.kwargs['since'])
 
             request.json.return_value = dict(sources=['','','','','','-1','-2'],regular=['-3'],syncId='test-progress')
             result = json.loads((await server.api(request)).text)
             self.assertEqual(result['profiles'], [])
             self.assertEqual(result['reviews'], [{'groupId':'-1'},{'groupId':'-2'}])
             self.assertEqual(result['references'], [{'groupId':'-3'}])
+            self.assertIsNotNone(history.call_args.kwargs['since'])
 
             request.match_info['action'] = 'syncProgress'
             status = json.loads((await server.api(request)).text)

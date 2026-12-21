@@ -101,9 +101,11 @@ async def stop():
     avatars.clear()
     update('off')
 
-async def messages(key,limit,images,progress=None,**filters):
+async def messages(key,limit,images,progress=None,since=None,**filters):
     rows = []
     async for m in client.iter_messages(groups[key],limit=limit,**filters):
+        if since is not None and m.date.timestamp() < since:
+            break
         has_media = images is not None and (m.photo or m.video) and not getattr(m.media,'ttl_seconds',None)
         if not m.raw_text and not has_media:
             continue
@@ -288,11 +290,12 @@ async def api(request):
                     rows = await messages(data['group'],100,photos,reply_to=int(data['topic']),offset_id=int(data.get('offset',0)),min_id=int(data.get('minId',0)))
                     return web.json_response(dict(rows=rows,next=rows[-1]['messageId'] if rows else 0))
                 elif action=='search':
-                    rows = await messages(data['group'],50,None,search='@'+data['username'])
+                    rows = await messages(data['group'],50,None,since=time.time()-86400,search='@'+data['username'])
                     return web.json_response(dict(rows=rows))
                 elif action=='sync':
                     a,b,*extra = data['sources']
                     regular = data.get('regular',[])
+                    cutoff = time.time()-86400
                     review_ids = [b,*extra[3:]]
                     references_ids = extra[:3]+regular
                     selected = [k for k in (a,*review_ids,*references_ids) if k]
@@ -313,7 +316,8 @@ async def api(request):
                         begin = started if key==a else time.monotonic()
                         report(key)
                         mark=int(data.get('marks',{}).get(key,0))
-                        rows = await messages(key,None if mark else limit,media,progress=sync_progress,min_id=mark)
+                        rows = await messages(key,None if mark else limit,media,progress=sync_progress,min_id=mark,
+                                              since=cutoff if key in references_ids else None)
                         stats[key] = dict(count=len(rows),elapsed=round((time.monotonic()-begin)*1000))
                         return rows
                     profiles = [] if not a or topics else await history(a,None,images)

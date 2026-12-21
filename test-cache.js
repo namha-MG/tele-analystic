@@ -38,7 +38,7 @@ async function mock(action,data){
  if(action==='sync'){
   marks=data.marks
   return {topics:[{id:5,head,title:'Test'}],profiles:[],
-   references:[{messageId:9,groupId:'3',date:1,text:'@testdemo 600k',source:'Prices'}],
+   references:[{messageId:9,groupId:'3',date:Date.now()-10000,text:'@testdemo 600k',source:'Prices'}],
    reviews:[{messageId:9,groupId:'2',date:2,text:'@testdemo review',source:'Review'}]}
  }
  if(action==='topic'){
@@ -84,7 +84,44 @@ async function testSession(){
  assert.equal(w.localStorage.getItem(marker),null)
  w.close()
 }
+async function testDayWindow(){
+ const w=page()
+ const now=Date.now(),old=now-90000000
+ const msg=(groupId,date,text)=>({groupId,date,text,messageId:1,source:groupId})
+ const payload={sources:['board','review','price','','','more'],regular:[{id:'ordinary'}],
+  profiles:[msg('board',old,'@demo_user 600k')],
+  reviews:[msg('review',old,'Review @demo_user'),msg('more',old,'Review @demo_user')],
+  references:[msg('price',now,'@demo_user 900k'),msg('ordinary',now,'@other_user 500k')]}
+ const inWindow=w.recentSources(payload,now)
+ assert.equal(inWindow(msg('price',now-86400000,'')),true)
+ assert.equal(inWindow(msg('ordinary',now-86400001,'')),false)
+ const snap=await w.collectDelta(payload,null)
+ assert.equal(snap.items[0].price,900000)
+ assert.equal(snap.ordinary.length,2)
+ for(const row of [...snap.history,...snap.items[0].posts])row.date=old
+ const delta=await w.collectDelta({...payload,profiles:[],reviews:[]},snap)
+ assert.equal(delta.count,0)
+ assert.equal(delta.items[0].price,600000)
+ assert.equal(delta.reviews.length,2)
+ assert.equal(delta.ordinary.length,0)
+ assert.equal(w.pruneExpired(snap),true)
+ w.restorePrice(snap.items[0])
+ assert.equal(snap.items[0].price,600000)
+ assert.equal(snap.history.length,3)
+ assert.equal(snap.ordinary.length,0)
+ assert.equal(snap.items[0].reviews.length,2)
+ const web=read('browser.mjs')
+ const messages=vm.runInNewContext(web.slice(web.indexOf('async function messages('),web.indexOf('const avatars='))+';messages',{state:{choices:[['price','Prices']]}})
+ async function* stream(){
+  for(const date of [now,old])yield {id:10,date:new Date(date),text:'test',entities:[]}
+  throw Error('Read past cutoff')
+ }
+ const rows=await messages('price',Infinity,null,{},stream(),0,null,now-86400000)
+ assert.equal(rows.length,1)
+ w.close()
+}
 async function run(){
+ await testDayWindow()
  await testSession()
  const view=page()
  view.document.querySelector('#massage').value='yes'
@@ -224,7 +261,7 @@ async function run(){
   assert.equal(action,'sync')
   assert.deepEqual([...data.sources],['','','','','','10','11'])
   assert.deepEqual([...data.regular],['12','13','14'])
-  const entry=(groupId,messageId,text)=>({groupId,messageId,text,date:messageId,source:'Test'})
+  const entry=(groupId,messageId,text)=>({groupId,messageId,text,date:Date.now()-10000+messageId,source:'Test'})
   return {profiles:[],reviews:[entry('10',1,'Review @demo_user'),entry('11',2,'@demo_user tốt')],references:[
    entry('12',1,'@demo_user 600k'),entry('13',2,'@demo_user 700k\nKV: Cầu Giấy'),
    entry('13',3,'@another_user 900k\nKhu vực: Quận 1'),

@@ -116,10 +116,10 @@ async function signIn(tg,controller){
   if(!signal.aborted)state={phase:'expired',warning:reportWait(e)?'Hãy tạo lại QR khi hết thời gian chờ.':'Không kết nối được Telegram. Kiểm tra mạng và thông tin API rồi thử lại.'}
  }
 }
-async function messages(id,limit,media,peer=peers.get(id),items=null,minId=0,onCount){
+async function messages(id,limit,media,peer=peers.get(id),items=null,minId=0,onCount,since=0){
  const rows=[]
  for await(const m of items||client.iterHistory(peer,{limit:minId?Infinity:limit,minId})){
-  if(m.id<=minId)break
+  if(m.id<=minId||m.date.getTime()<since)break
   const photo=media&&['photo','video'].includes(m.media?.type)&&!m.media.ttlSeconds?id+'_'+m.id:''
   if(photo)media.set(photo,m.media)
   if(photo||m.text)rows.push({messageId:m.id,replyId:m.raw?.replyTo?.replyToMsgId,groupId:id,text:m.text||'',source:state.choices?.find(([key])=>id===key)?.[1]||m.chat.displayName,date:m.date.getTime(),album:m.groupedIdUnique||'',photo,video:!!photo&&m.media.type==='video',
@@ -256,11 +256,12 @@ export async function api(action,data,secret,report=()=>{}){
   return {rows:await messages(data.group,100,photos,peer,items),next:items.at(-1)?.id||0}
  }else if(action==='search'){
   const peer=peers.get(data.group)
-  const items=await client.searchMessages({chatId:peer,query:'@'+data.username,limit:50})
+  const items=await client.searchMessages({chatId:peer,query:'@'+data.username,limit:50,minDate:new Date(Date.now()-86400000)})
   return {rows:await messages(data.group,50,null,peer,items)}
  }else if(action==='sync'){
   const [a,b,c,d,e,...moreReviews]=data.sources
   const regular=data.regular||[]
+  const cutoff=Date.now()-86400000
   const selected=[...data.sources,...regular].filter(Boolean)
   if((!a&&!regular.length)||new Set(selected).size!==selected.length||selected.some(k=>!peers.has(k)))throw Error('Kiểm tra quyền truy cập và chọn các nguồn khác nhau.')
   const next=new Map()
@@ -290,7 +291,7 @@ export async function api(action,data,secret,report=()=>{}){
   const history=async(id,limit,media)=>{
    const begin=id===a?started:Date.now()
    status(id)
-   const rows=await messages(id,limit,media,peers.get(id),null,data.marks?.[id]||0,n=>status(id,n))
+   const rows=await messages(id,limit,media,peers.get(id),null,data.marks?.[id]||0,n=>status(id,n),[c,d,e,...regular].includes(id)?cutoff:0)
    stats[id]={count:rows.length,elapsed:Date.now()-begin}
    status(id,rows.length)
    return rows

@@ -58,7 +58,7 @@ async function collectDelta(payload,previous,readTopic,progress){
     for(;;){
      const page=await readTopic(topic.id,offset,head)
      fresh.push(...page.rows.filter(m=>!head||m.messageId>head))
-     if(!page.next||page.next===offset||page.next<=head||(!head&&topicRows(topic,fresh).length))break
+     if(!page.next||page.next===offset||page.next<=head)break
      offset=page.next
     }
     rows=combineRows(fresh,rows)
@@ -71,22 +71,33 @@ async function collectDelta(payload,previous,readTopic,progress){
   }
   threads[topic.id]={head,rows}
  }
- const [board,review,...others]=payload.sources
- const profiles=history.filter(m=>m.groupId===board)
+ const [board,review,c,d,e,...additional]=payload.sources
+ const others=[c,d,e].filter(Boolean)
+ const reviewGroups=[review,...additional].filter(Boolean)
+ const candidates=history.filter(m=>reviewGroups.includes(m.groupId)||isReview(m.text))
+ const profiles=history.filter(m=>m.groupId===board&&!isReview(m.text))
  for(const topic of topics){
   const matched=topicRows(topic,threads[topic.id].rows)
   if(!matched.length)skipped++
-  profiles.push(...matched)
+  for(const row of matched)profiles.push(row)
+  for(const m of threads[topic.id].rows){
+   if(isReview(m.text))candidates.push({...m,owner:matched[0]?.owner,source:'Bảng vàng · '+topic.title})
+  }
  }
- const items=parse({profiles,reviews:history.filter(m=>m.groupId===review),
-  references:history.filter(m=>others.includes(m.groupId))})
- const known=new Map((previous?.items||[]).map(p=>[p.id,p]))
- for(const p of items){
-  const old=known.get(p.id)
-  if(!old)continue
-  for(const k of ['bioData','booking','result','lookedUp','lookupWarning','accountMedia','mediaUpdated'])p[k]=old[k]
-  for(const post of old.posts)if(post.extra)addReference(p,post)
+ const reviews=collectReviews(candidates,history)
+ const items=parse({profiles,reviews,
+  references:history.filter(m=>others.includes(m.groupId)&&!isReview(m.text))})
+ const regular=payload.regular||[]
+ const ordinary=regularProfiles(history,reviews,[...others.map(id=>({id})),...regular])
+ for(const [people,oldPeople] of [[items,previous?.items],[ordinary,previous?.ordinary]]){
+  const known=new Map((oldPeople||[]).map(p=>[p.id,p]))
+  for(const p of people){
+   const old=known.get(p.id)
+   if(!old)continue
+   for(const k of ['bioData','booking','result','lookedUp','lookupWarning','accountMedia','mediaUpdated'])p[k]=old[k]
+   for(const post of old.posts)if(post.extra)addReference(p,post)
+  }
  }
- return {history,threads,items,sources:payload.sources,count,skipped,failed,updated:Date.now()}
+ return {history,threads,items,ordinary,regular,reviewLinks:payload.reviewLinks||[],reviews,reviewVersion:1,sources:payload.sources,count,skipped,failed,updated:Date.now()}
 }
 if(typeof module!=='undefined')module.exports={combineRows,cursors,collectDelta,archive}

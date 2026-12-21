@@ -44,3 +44,30 @@ class TestLocal(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(server.state['phase'], 'ready')
             self.assertEqual(server.state['choices'], [['-1','Test']])
         await server.stop()
+
+    async def test_review_sources(self):
+        import json
+        from telethon import types
+        group = types.ChatForbidden(id=3, title='Extra')
+        fake = AsyncMock(return_value=types.ChatInviteAlready(chat=group))
+        request = SimpleNamespace(headers={'X-Local': server.token, 'Origin': 'http://'+server.HOST},
+                                  match_info={'action': 'reviewInvite'}, json=AsyncMock(return_value={'hash': 'example'}))
+        history = AsyncMock(side_effect=lambda key, *args, **kwargs: [dict(groupId=key)])
+        with (patch.object(server,'client',fake), patch.dict(server.state,phase='ready'),
+              patch.dict(server.groups,{'-1':None,'-2':None,'-3':group}),
+              patch.object(server,'forum_topics',AsyncMock(return_value=[])),
+              patch.object(server,'messages',history)):
+            response = await server.api(request)
+            self.assertEqual(json.loads(response.text), {'id':'-3'})
+            self.assertIsInstance(fake.call_args.args[0], server.functions.messages.CheckChatInviteRequest)
+            request.match_info['action'] = 'sync'
+            request.json.return_value = {'sources':['-1','-2','','','','-3']}
+            result = json.loads((await server.api(request)).text)
+            self.assertEqual(result['reviews'], [{'groupId':'-2'},{'groupId':'-3'}])
+            self.assertEqual(result['references'], [])
+
+            request.json.return_value = dict(sources=['','','','','','-1','-2'],regular=['-3'])
+            result = json.loads((await server.api(request)).text)
+            self.assertEqual(result['profiles'], [])
+            self.assertEqual(result['reviews'], [{'groupId':'-1'},{'groupId':'-2'}])
+            self.assertEqual(result['references'], [{'groupId':'-3'}])

@@ -53,3 +53,36 @@ assert.deepEqual(one.photos,['10'])
 assert.deepEqual(topicRows({title:'Chung'},[{text:'@first_test @other_test'}]),[])
 assert.equal(parse({profiles:[],reviews:[],references:[{text:'@other_test 900k'}]}).length,0)
 console.log('Topic tests passed')
+
+const {addReference}=require('./data')
+const chatter='Ck 300 tưởng 300 k kakakakak'
+const tariff='Massage Nuru Full : 1,5 triệu 70 phút'
+assert.deepEqual(prices(chatter),[])
+assert.deepEqual(prices('Giá 1m5, cọc 300k'),[1500000])
+assert.deepEqual(prices('Cao 1m5, 1m65'),[])
+assert.deepEqual(prices('Chuyển khoản 300k\n'+tariff),[1500000])
+const [profile]=parse({profiles:topicRows({title:'Test'},[
+ {text:'@demo_user',date:3},
+ {text:chatter,date:2},
+ {text:tariff,date:1}
+]),reviews:[]})
+assert.equal(profile.price,1500000)
+assert.deepEqual(serviceDetails(profile).rows.map(row=>row.rates),[[1500000]])
+addReference(profile,{text:'@demo_user 1m2',date:4,source:'A'})
+assert.equal(profile.price,1200000)
+addReference(profile,{text:'@demo_user 300k',date:3,source:'B'})
+assert.equal(profile.price,1200000)
+addReference(profile,{text:'@demo_user 1m5',date:5,source:'B'})
+assert.equal(profile.price,1500000)
+console.log('Price selection and payment chatter tests passed')
+
+const [packages]=parse({profiles:topicRows({title:'Demo'},[
+ {date:3,text:'Miếng này 50k 🤣🤣🤣'},
+ {date:2,text:"Cast 1: 600k/1shot/40'\nCast2: 1200k/2shot/1h30\nĐêm : 3m/3shot/8h\nTele: @demo_user"},
+ {date:1,text:'Chỗ để xe cách nhà 30m'}
+]),reviews:[]})
+assert.equal(packages.price,600000)
+assert.deepEqual(packages.posts.map(post=>post.rates),[[],[600000,1200000,3000000],[]])
+assert.deepEqual(serviceDetails(packages).rows.map(row=>row.rates),[[600000],[1200000],[3000000]])
+assert.deepEqual(prices('Chỗ để xe cách nhà 30m'),[])
+console.log('Topic replies and package prices passed')

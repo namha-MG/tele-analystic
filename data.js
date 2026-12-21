@@ -4,39 +4,121 @@ function handles(m){
  return [...new Set(Array.from(all.matchAll(/(?:^|[^\w])(?:@|t\.me\/)([a-z][a-z0-9_]{3,31})\b/gi),x=>x[1].toLowerCase()).filter(x=>!['joinchat','share','proxy'].includes(x)))]
 }
 function price(text){
- const t=fold(text)
- const p=t.match(/(\d+(?:[.,]\d+)*)\s*(trieu|tr|k|nghin|vnd|d|₫)(?![a-z])/i)||t.match(/(?:gia|price|phi)\s*[:=-]?\s*(\d+(?:[.,]\d+)*)/)
- if(!p)return null
- if(p[2]?.startsWith('tr'))return Math.round(Number(p[1].replace(',','.'))*1e6)
- let n=Number(p[1].replace(/[.,]/g,''))
- return n*(p[2]=='k'||p[2]=='nghin'||(!p[2]&&n<10000)?1000:1)
+ return prices(text)[0]??null
 }
 function hours(text){
  if(/24\s*\/\s*7/.test(text))return '00:00 – 24:00'
  const m=fold(text).match(/\b([01]?\d|2[0-3])\s*(?:[h:](\d\d)?)?\s*(?:-|–|—|den|toi|~)\s*([01]?\d|2[0-4])(?:[h:](\d\d)?)?(?!\d)/)
  return m ? [1,3].map(i=>m[i].padStart(2,'0')+':'+(m[i+1]||'00')).join(' – '):''
 }
+function isReview(text){
+ return /\b(?:review|rv|feedback|danh gia|trai nghiem|cam nhan|da gap|vua gap|di ve|thai do|hai long|that vong|dung anh|khac anh|cham diem|quay lai)\b|\b\d{1,2}\/10\s*(?:diem|$)/.test(fold(text||''))
+}
+function collectReviews(candidates,history){
+ const messages=new Map(history.map(m=>[m.groupId+':'+m.messageId,m]))
+ const seen=new Set(),reviews=[]
+ for(const m of candidates){
+  if(!m.text?.trim())continue
+  const key=m.groupId+':'+m.messageId
+  if(m.messageId&&seen.has(key))continue
+  seen.add(key)
+  let ids=handles(m)
+  if(!ids.length&&m.replyId){
+   const parent=messages.get(m.groupId+':'+m.replyId)
+   if(parent)ids=handles(parent)
+  }
+  const owner=ids.length===1?ids[0]:!ids.length?m.owner:null
+  if(owner||isReview(m.text))reviews.push({...m,owner})
+ }
+ return reviews.sort((a,b)=>b.date-a.date)
+}
 function topicRows(topic,rows){
  const heading=handles({text:topic.title})
  const mentions=rows.flatMap(m=>Array.from(m.text.matchAll(/(?:^|[^\w])@([a-z][a-z0-9_]{3,31})\b/gi),x=>x[1].toLowerCase()))
  const candidates=[...new Set(mentions.length?mentions:rows.flatMap(handles))]
- const id=heading.length===1?heading[0]:candidates.length===1?candidates[0]:null
+ const listings=new Set(rows.filter(m=>!isReview(m.text)&&handles(m).length===1&&prices(m.text).length).flatMap(handles))
+ const id=heading.length===1?heading[0]:candidates.length===1?candidates[0]:listings.size===1?[...listings][0]:null
  if(!id)return []
  const posts=rows.filter(m=>{
+  if(isReview(m.text))return false
   const ids=handles(m)
   return !ids.length||ids.includes(id)
  })
- if(!posts.length)posts.push({text:topic.title,date:topic.date})
+ if(!posts.length&&heading.length===1)posts.push({text:topic.title,date:topic.date})
  return posts.map(m=>({...m,owner:id,topic:topic.title,source:'Bảng vàng · '+topic.title}))
+}
+function postRates(post){
+ // Topic replies inherit the owner even when they are unrelated to the profile.
+ if(post.source?.startsWith('Bảng vàng · ')&&!handles(post).length&&!tariffContext(fold(post.text)))return []
+ return prices(post.text)
+}
+function tariffContext(line){
+ return /\b(?:gia|price|phi|cast|cost|rate|goi|dich vu|massage|mat xa|nuru|dem|overnight|lan|buoi)\d*\b|\d+\s*(?:shot|phut|min)\b/.test(line)
+}
+function updatePrice(p,post){
+ if(!post.rates.length)return
+ const date=post.date||0
+ if(p.price!=null&&date<=(p.priceDate||0))return
+ p.price=post.rates[0]
+ p.priceDate=date
+}
+function restorePrice(p){
+ p.price=p.priceDate=undefined
+ for(const post of p.posts){
+  post.rates=postRates(post)
+  updatePrice(p,post)
+ }
 }
 function addReference(p,m){
  const rates=prices(m.text)
  if(!rates.length&&!hours(m.text)&&!hasService(m.text))return
- if(p.posts.some(x=>x.source===m.source&&x.text===m.text))return
- p.posts.push({...m,rates})
- p.price??=rates[0]
+ const existing=p.posts.find(x=>x.source===m.source&&x.text===m.text)
+ if(existing&&(existing.date||0)>=(m.date||0))return
+ const post={...m,rates}
+ if(existing)Object.assign(existing,post)
+ else p.posts.push(post)
+ updatePrice(p,post)
  p.hours||=hours(m.text)
  if(!p.photos.length&&m.photo)p.photos=[m.photo]
+}
+const localAreas=['Cầu Giấy','Mỹ Đình','Thanh Xuân','Đống Đa','Hai Bà Trưng','Nam Từ Liêm','Bắc Từ Liêm','Hà Đông','Hoàng Mai','Long Biên','Ba Đình','Tây Hồ','Hoàn Kiếm','Gia Lâm','Minh Khai','Trung Hòa','Gò Vấp','Bình Thạnh','Tân Bình','Tân Phú','Thủ Đức','Phú Nhuận','Bình Tân','Hà Nội','Hồ Chí Minh','Hải Phòng','Đà Nẵng','Cần Thơ','Bắc Ninh','Quảng Ninh','Hải Dương','Bình Dương','Đồng Nai','Nha Trang','Vũng Tàu']
+const areaNames=localAreas.map(name=>[name,' '+fold(name)+' '])
+function knownArea(text){
+ const normalized=' '+fold(text||'').replace(/[^a-z0-9]+/g,' ')+' '
+ const district=normalized.match(/ (?:quan|q) *(1[0-2]|[1-9]) /)
+ if(district)return 'Quận '+district[1]
+ const known=areaNames.find(([,key])=>normalized.includes(key))
+ if(known)return known[0]
+ if(/ (?:hcm|tphcm|sg|sai gon) /.test(normalized))return 'Hồ Chí Minh'
+ if(normalized.includes(' hn '))return 'Hà Nội'
+ return ''
+}
+function postArea(text){
+ const label=text.match(/(?:^|[^\p{L}\d])(?:kv|khu\s*vực|khu vuc|địa chỉ|dia chi|địa điểm|dia diem|location)[ \t]*[:=–-]?[ \t]*([^\n|;,•]{2,65})/iu)?.[1]?.trim()
+ if(label){
+  const value=label.split(/\s+[-–]\s+/)[0].trim()
+  if(value&&!/[@:/\d]/.test(value)&&value.length<=32)return knownArea(value)||value
+  if(knownArea(label))return knownArea(label)
+ }
+ return knownArea(text)
+}
+function regularProfiles(rows,reviews,groups){
+ const areas=new Map(groups.map(g=>[g.id,g.area]))
+ const profiles=rows.filter(m=>areas.has(m.groupId)&&!isReview(m.text))
+ const people=parse({profiles,reviews})
+ const labels=new Map()
+ for(const p of people){
+  const found=new Set()
+  for(const post of p.posts){
+   const name=postArea(post.text)||areas.get(post.groupId)||knownArea(post.source)
+   if(!name)continue
+   const key=fold(name).trim()
+   if(!labels.has(key))labels.set(key,name)
+   found.add(labels.get(key))
+  }
+  p.areas=found.size?[...found]:['Chưa rõ khu vực']
+ }
+ return people
 }
 function parse({profiles,reviews,references=[]}){
  const map=new Map(),albums={}
@@ -44,13 +126,13 @@ function parse({profiles,reviews,references=[]}){
  for(const m of profiles.sort((a,b)=>b.date-a.date)){
   let ids=m.owner?[m.owner]:handles(m)
   if(ids.length!==1)continue
-  const rates=prices(m.text)
+  const rates=postRates(m)
   const pictures=albums[(m.source||'')+m.album]||(m.photo?[m.photo]:[])
-  const entry={source:m.source,date:m.date,rates,text:m.text}
+  const entry={source:m.source,groupId:m.groupId,date:m.date,rates,text:m.text,links:m.links}
   if(map.has(ids[0])){
    const p=map.get(ids[0])
    p.posts.push(entry)
-   p.price??=rates[0]
+   updatePrice(p,entry)
    p.hours||=hours(m.text)
    if(!p.photos.length)p.photos=pictures
    continue
@@ -58,14 +140,14 @@ function parse({profiles,reviews,references=[]}){
   let id=ids[0], name=m.topic||m.text.match(/(?:tên|name|nickname)\s*[:\-]\s*([^\n|@]+)/i)?.[1]||m.text.trim().split(/[\n|@]/)[0]
   name=name.replace(/^[^\p{L}]+/u,'').trim()
   if(!name||(!m.topic&&name.length>36)||/https?:|t\.me/i.test(name))name=id
-  map.set(id,{id,name,date:m.date,price:rates[0],hours:hours(m.text),text:m.text,photos:pictures,posts:[entry],reviews:[]})
+  map.set(id,{id,name,date:m.date,price:rates[0],priceDate:rates.length?m.date:undefined,hours:hours(m.text),text:m.text,photos:pictures,posts:[entry],reviews:[]})
  }
  for(const m of references.sort((a,b)=>b.date-a.date)){
   const ids=handles(m).filter(id=>map.has(id))
   if(ids.length===1)addReference(map.get(ids[0]),m)
  }
  for(const m of reviews.sort((a,b)=>b.date-a.date)){
-  const ids=handles(m).filter(id=>map.has(id))
+  const ids=('owner' in m?[m.owner]:handles(m)).filter(id=>map.has(id))
   if(ids.length===1)map.get(ids[0]).reviews.push(m)
  }
  const media=new Map()
@@ -84,16 +166,31 @@ function parse({profiles,reviews,references=[]}){
  }
  return [...map.values()]
 }
-if(typeof module!=='undefined')module.exports={parse,price,hours,handles,topicRows,addReference}
+if(typeof module!=='undefined')module.exports={isReview,collectReviews,parse,price,hours,handles,topicRows,addReference}
 
 function prices(text){
  const results=new Set()
- const matches=fold(text).matchAll(/\b(\d+(?:[.,]\d+)*)\s*(trieu|tr|k|nghin|vnd|d|₫)(\d{1,3})?(?![a-z0-9])/g)
+ // Ignore payment chatter line by line, keeping any separate tariff lines.
+ const normalized=fold(text).split(/[\n;|]+|,(?!\d)/)
+  .filter(line=>!/\b(?:ck|chuyen khoan|coc|tien coc|dat coc|tuong(?: la)?)\s*[:=-]?\s*\d/.test(line))
+  .join('\n')
+  .replace(/\b(?:cao|chieu cao)\s*:?\s*\dm\d\b/g,'')
+  .replace(/\b(\d)m(\d)\b/g,'$1tr$2')
+  .split('\n').map(line=>tariffContext(line)||/^\s*(?:@\w+\s+)?\d+m\s*$/.test(line)
+   ?line.replace(/\b(\d+(?:[.,]\d+)?)m\b/g,'$1tr'):line).join('\n')
+ const matches=normalized.matchAll(/\b(\d+(?:[.,]\d+)*)[ \t]*(trieu|tr|k|nghin|vnd|d|₫)(\d{1,3})?(?![a-z0-9])/g)
  for(const [,digits,unit,tail] of matches){
   const n=unit.startsWith('tr')?Math.round(Number(digits.replace(',','.'))*1e6)+Number('0.'+(tail||0))*1e6:Number(digits.replace(/[.,]/g,''))*(unit==='k'||unit==='nghin'?1000:1)
   if(n>=10000&&n<1e9)results.add(n)
  }
- if(!results.size&&price(text)>=10000)results.add(price(text))
+ if(!results.size){
+  const match=normalized.match(/(?:gia|price|phi)\s*[:=-]?\s*(\d+(?:[.,]\d+)*)(?![a-z0-9])/)
+  if(match){
+   const n=Number(match[1].replace(/[.,]/g,''))
+   const amount=n<10000?n*1000:n
+   if(amount>=10000&&amount<1e9)results.add(amount)
+  }
+ }
  return [...results]
 }
 function vnDay(date){
@@ -158,7 +255,7 @@ function serviceDetails(p){
   for(const part of parts){
    const line=part.trim()
    if(!line)continue
-   const rates=prices(line)
+   const rates=m.rates?.length===0?[]:prices(line)
    for(const [key,re] of Object.entries(services)){
     const value=serviceState(line,re,rates)
     if(!value)continue

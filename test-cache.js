@@ -131,7 +131,7 @@ async function run(){
  await auto.startDashboard(config)
  assert.deepEqual(called,[targets,targets])
  get('#configure').click()
- assert.deepEqual([...auto.document.querySelectorAll('dialog select')].map(s=>s.value),targets)
+ assert.deepEqual([...auto.document.querySelectorAll('#baseGroups select')].map(s=>s.value),[...targets,''])
  get('#a').value='3'
  get('#b').value=''
  await get('#go').onclick({currentTarget:get('#go')})
@@ -141,6 +141,94 @@ async function run(){
  assert.equal(get('#a').value,'')
  assert.match(get('#error').textContent,/không còn/)
  auto.close()
+ const feed=page()
+ const find=q=>feed.document.querySelector(q)
+ let pages=0
+ feed.api=async(action,data)=>{
+  if(action==='reviewInvite'){
+   assert.equal(data.hash,'example123')
+   return {id:'3'}
+  }
+  if(action==='topic'){
+   pages++
+   const messageId=data.offset?2:3
+   return {rows:[{groupId:'1',messageId,date:messageId,text:data.offset?'Review rất hài lòng':'@demo_user 600k'}],next:data.offset?0:3}
+  }
+  assert.equal(action,'sync')
+  assert.deepEqual([...data.sources],['1','2','','','','3'])
+  const outside={groupId:'3',messageId:1,date:6,text:'Review @other_user tốt',source:'Extra'}
+  return {topics:[{id:10,head:3,title:'Demo'}],profiles:[],references:[],reviews:[
+   outside,outside,{groupId:'2',messageId:1,date:4,text:'Review @demo_user đẹp',source:'Old'},
+   {groupId:'3',messageId:2,replyId:1,date:7,text:'Đúng ảnh',source:'Extra'},
+   {groupId:'3',messageId:3,date:8,text:'Review chưa rõ tài khoản',source:'Extra'}]}
+ }
+ feed.login({...session,uid:'888'},true)
+ find('#a').value='1'
+ find('#b').value='2'
+ find('#reviewInvite').value='https://t.me/+example123'
+ await find('#go').onclick({currentTarget:find('#go')})
+ assert.equal(pages,2)
+ assert.equal(feed.eval('list.length'),1)
+ assert.equal(feed.eval('list[0].reviews.length'),2)
+ find('nav button:nth-child(4)').click()
+ assert.equal(find('#summary span').textContent,'5')
+ assert.equal(feed.document.querySelectorAll('#grid details').length,3)
+ assert.match(find('#grid').textContent,/other_user/)
+ find('#reviewSource').value='3'
+ find('#reviewSource').dispatchEvent(new feed.Event('input',{bubbles:true}))
+ assert.equal(find('#summary span').textContent,'3')
+ find('#search input').value='dung anh'
+ find('#search input').dispatchEvent(new feed.Event('input',{bubbles:true}))
+ assert.equal(find('#summary span').textContent,'1')
+ assert.match(find('#grid').textContent,/other_user/)
+ find('nav button').click()
+ assert.equal(feed.document.querySelectorAll('#grid article').length,1)
+ feed.close()
+ const multi=page(),query=q=>multi.document.querySelector(q)
+ const session2={...session,uid:'989',choices:[['10','First'],['11','Second'],['12','West'],['13','East'],['14','Other']]}
+ let lookups=0
+ multi.api=async(action,data)=>{
+  if(action==='reviewInvite'){
+   lookups++
+   return {id:({first:'10',second:'11',west:'12',east:'13'})[data.hash||data.username]}
+  }
+  if(action==='profileMedia')return []
+  assert.equal(action,'sync')
+  assert.deepEqual([...data.sources],['','','','','','10','11'])
+  assert.deepEqual([...data.regular],['12','13','14'])
+  const entry=(groupId,messageId,text)=>({groupId,messageId,text,date:messageId,source:'Test'})
+  return {profiles:[],reviews:[entry('10',1,'Review @demo_user'),entry('11',2,'@demo_user tốt')],references:[
+   entry('12',1,'@demo_user 600k'),entry('13',2,'@demo_user 700k\nKV: Cầu Giấy'),
+   entry('13',3,'@another_user 900k\nKhu vực: Quận 1'),
+   entry('14',4,'@none_user 500k'),entry('12',5,'Review @demo_user hài lòng')]}
+ }
+ multi.login(session2,true)
+ query('#reviewInvite').value='https://t.me/+first\nhttps://t.me/+second'
+ query('#regularLinks').value='https://t.me/+west | Hà Đông\nhttps://t.me/east'
+ query('#regularChoice').value='14'
+ query('#addRegular').click()
+ await query('#go').onclick({currentTarget:query('#go')})
+ assert.equal(query('dialog').open,false,query('#error').textContent)
+ assert.equal(lookups,4)
+ assert.equal(query('#summary span').textContent,'3')
+ assert.equal(multi.eval("ordinary.find(p=>p.id==='demo_user').reviews.length"),3)
+ for(const [area,user] of [['Cầu Giấy','demo_user'],['Hà Đông','demo_user'],['Quận 1','another_user'],['Chưa rõ khu vực','none_user']]){
+  query('#area').value=area
+  query('#area').dispatchEvent(new multi.Event('input',{bubbles:true}))
+  assert.equal(query('#summary span').textContent,'1')
+  assert.ok(query('article').textContent.includes(user))
+ }
+ query('article .save').click()
+ query('nav button:nth-child(3)').click()
+ assert.ok(query('article').textContent.includes('none_user'))
+ await multi.startDashboard(session2)
+ query('#configure').click()
+ assert.equal(query('#reviewInvite').value,'https://t.me/+first\nhttps://t.me/+second')
+ assert.match(query('#regularLinks').value,/west \| Hà Đông/)
+ await query('#go').onclick({currentTarget:query('#go')})
+ assert.equal(lookups,4)
+ assert.equal(query('dialog').open,false,query('#error').textContent)
+ multi.close()
  const first=page()
  first.api=mock
  first.login(session,true)
@@ -148,10 +236,33 @@ async function run(){
  assert.equal(topics,1)
  await waitFor(()=>first.document.querySelector('.media-count').textContent.includes('1 video'))
  assert.equal(first.document.querySelector('.media-count').textContent,'1 ảnh 1 video')
+ const card=()=>first.document.querySelector('article .pic')
+ assert.equal(card().dataset.photo,'@testdemo:1')
+ assert.equal(card().dataset.fallback,'1_10')
+ assert.match(first.pic({id:'abcde',photos:['post']}),/data-photo="@abcde"/)
  first.document.querySelector('article button').click()
  first.document.querySelector('article').click()
  await waitFor(()=>first.document.querySelectorAll('.tile').length===2)
  assert.equal(profiles,1)
+ assert.equal(first.document.querySelector('#panel .pic').dataset.photo,'@testdemo:1')
+ await waitFor(()=>first.eval('mediaRequests.size')===0)
+ const refresh=first.document.querySelector('#refreshMedia')
+ first.api=async()=>[{key:'@testdemo:2',video:true}]
+ await refresh.onclick()
+ assert.equal(card().dataset.photo,'@testdemo:2')
+ assert.equal(first.document.querySelector('#panel .pic').dataset.photo,'@testdemo:2')
+ first.api=async()=>[]
+ await refresh.onclick()
+ assert.equal(card().dataset.photo,'1_10')
+ first.api=async()=>[{key:'@testdemo:1',video:true}]
+ await refresh.onclick()
+ const cached={price:300000,posts:[
+  {text:'Ck 300 tưởng 300 k',date:2,rates:[300000]},
+  {text:'Massage Full : 1,5 triệu 70 phút',date:1,rates:[1500000]}
+ ]}
+ first.restorePrice(cached)
+ assert.equal(cached.price,1500000)
+ assert.match(first.info({...cached,id:'testdemo'}),/1\.500\.000/)
  const second=page()
  second.api=mock
  await second.restoreDashboard()

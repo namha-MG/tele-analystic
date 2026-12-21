@@ -10,7 +10,13 @@ Sau khi đăng nhập, trình duyệt lưu phiên Telegram trong IndexedDB. Dùn
 
 ## Cập nhật và thư viện
 
-Lần đầu đăng nhập, chọn một nhóm hồ sơ, tối đa một nhóm review và ba nhóm giá khác nhau rồi bấm **Lưu và đồng bộ**. Bấm **Cấu hình nhóm** để đổi nguồn. Nếu nhóm đã lưu không còn trong danh sách, ứng dụng yêu cầu kiểm tra lại trước khi đồng bộ. Đổi nguồn thành công sẽ xóa các mục đã đánh dấu lưu.
+Mở **Cấu hình nhóm**, chọn Bảng vàng hoặc thêm ít nhất một nhóm thường rồi bấm **Lưu và đồng bộ**. Có thể chọn thêm tối đa ba nhóm giá. Đổi Bảng vàng sẽ xóa các mục đánh dấu lưu sau khi đồng bộ thành công.
+
+Tab **Tổng hợp đào** gom hồ sơ từ các nhóm giá và nhóm thường theo @username. Thêm nhóm đã tham gia bằng danh sách chọn hoặc dán nhiều link vào ô **Nhóm thường**, mỗi dòng một link. Có thể ghi khu vực mặc định sau dấu | như `https://t.me/ten_nhom | Hà Đông`. Ứng dụng ưu tiên địa điểm trong bài, sau đó dùng khu vực mặc định hoặc tên nhóm. Một hồ sơ xuất hiện ở nhiều khu vực có thể lọc theo từng khu vực. Chọn **Chưa rõ khu vực** để xem các hồ sơ còn thiếu địa điểm.
+
+Ô **Link nhóm review** cũng nhận nhiều dòng. Cả hai ô hỗ trợ link mời, link nhóm công khai hoặc @username nhóm. Ứng dụng chỉ đọc nhóm đã tham gia. Link và ID nhóm lưu trong trình duyệt theo tài khoản sau khi đồng bộ thành công. Xóa dòng rồi lưu lại để bỏ nhóm. Nếu nhóm đã lưu không còn truy cập được, hãy cập nhật cấu hình.
+
+Tab **Review đào** gom bài theo @username, kể cả người chưa có hồ sơ Bảng vàng. Có thể lọc theo nhóm và tìm trong nội dung. Ứng dụng đối chiếu tên tài khoản trong bài, tin được trả lời hoặc chủ topic. Bài có dấu hiệu review nhưng không rõ người được đưa vào mục riêng. Việc nhận diện dựa vào từ khóa nên có thể lẫn trò chuyện hoặc bỏ sót bài.
 
 Web lưu lần đồng bộ gần nhất, nguồn đã chọn, hồ sơ, review, mục đã lưu và các ảnh đã tải theo tài khoản. Mở lại trên cùng trình duyệt sẽ kiểm tra phiên rồi tự đồng bộ. Khi giữ nguyên bộ nguồn, web đọc tin có ID mới hơn mốc từng nhóm và chỉ mở topic mới hoặc thay đổi. Web vẫn cần kiểm tra danh sách nhóm và topic. Các tin cũ bị sửa hoặc xóa có thể còn trong bản lưu. Chọn tên tài khoản → Quét lại toàn bộ để đọc lại theo giới hạn ban đầu. Đổi bộ nguồn sẽ thay thế bản lưu sau khi đồng bộ thành công.
 
@@ -28,7 +34,7 @@ Dùng trên máy riêng. Mọi người dùng trên cùng máy có thể mở tr
 
 ## Giới hạn
 
-Nếu Bảng vàng là diễn đàn, duyệt danh sách topic và đọc từng topic từ mới đến cũ cho tới khi nhận diện được tài khoản. Nếu không có topic, đọc 500 tin Bảng vàng. Đối chiếu với 500 tin mỗi nhóm giá và 1.000 tin nhóm review tùy chọn. Các nhóm phụ không tạo hồ sơ mới. Chọn nguồn theo tên trong danh sách nhóm đã tham gia. Mỗi bài hồ sơ cần một username dạng @ hoặc t.me. Hiển thị giá đầu tiên nhận diện được từ bài mới nhất có giá. Mở chi tiết để so sánh theo nguồn. Tin nhóm review khớp một hồ sơ được tính là review, có thể gồm cả trò chuyện. Giá trung bình bỏ qua hồ sơ thiếu giá. Kiểm tra bài gốc vì giá, giờ và tên được suy ra từ văn bản. Không tự tham gia nhóm.
+Lần đầu, ứng dụng đọc lịch sử có quyền xem của Bảng vàng, các topic, nhóm thường, nhóm giá và các nhóm review đã chọn. Nhóm lớn có thể mất nhiều thời gian và dung lượng lưu trữ. Các nhóm phụ không tạo hồ sơ mới. Chọn nguồn theo tên trong danh sách nhóm đã tham gia. Mỗi bài hồ sơ cần một username dạng @ hoặc t.me. Thẻ hiển thị mức giá đầu tiên trong bài mới nhất có giá trên các nguồn của hồ sơ. Với tin trong topic, ứng dụng dựa vào tên tài khoản hoặc dấu hiệu bảng giá như gói, thời lượng và dịch vụ để hạn chế nhầm số tiền trong tin trò chuyện. Ví dụ, 1m5 và 1tr5 đều được hiểu là 1.500.000 đ. Mở chi tiết để so sánh theo nguồn. Tin nhóm review khớp một hồ sơ được tính là review, có thể gồm cả trò chuyện. Giá trung bình bỏ qua hồ sơ thiếu giá. Kiểm tra bài gốc vì giá, giờ và tên được suy ra từ văn bản. Không tự tham gia nhóm.
 
 ## Giá và lịch theo hồ sơ
 

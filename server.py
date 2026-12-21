@@ -112,7 +112,7 @@ async def messages(key,limit,images,**filters):
             images[photo] = m
         links = [getattr(e,'url','') for e in (m.entities or [])]
         rows.append(dict(text=m.raw_text or '', source=groups[key].title, date=int(m.date.timestamp()*1000),
-                         messageId=m.id,groupId=key,video=bool(photo and m.video),links=links, album=str(m.grouped_id or ''),photo=photo))
+                         messageId=m.id,replyId=m.reply_to_msg_id,groupId=key,video=bool(photo and m.video),links=links, album=str(m.grouped_id or ''),photo=photo))
     return rows
 
 async def forum_topics(entity):
@@ -223,6 +223,19 @@ async def api(request):
                 if action=='groups':
                     await dialogs()
                     state.pop('warning',None)
+                elif action=='reviewInvite':
+                    from telethon.utils import get_peer_id
+                    if data.get('username'):
+                        entity = await client.get_entity('@'+data['username'])
+                    else:
+                        check = await client(functions.messages.CheckChatInviteRequest(data['hash']))
+                        if not isinstance(check,types.ChatInviteAlready):
+                            raise ValueError('Tài khoản chưa tham gia nhóm này.')
+                        entity = check.chat
+                    key = str(get_peer_id(entity))
+                    if key not in groups:
+                        raise ValueError('Hãy tải lại danh sách nhóm và thử lại.')
+                    return web.json_response(dict(id=key))
                 elif action=='bio':
                     username = data.get('username','')
                     if not re.fullmatch('[a-zA-Z][a-zA-Z0-9_]{3,31}',username):
@@ -273,20 +286,26 @@ async def api(request):
                     return web.json_response(dict(rows=rows))
                 elif action=='sync':
                     a,b,*extra = data['sources']
-                    selected = [k for k in (a,b,*extra) if k]
-                    if not a or len(selected)>5 or len(set(selected))!=len(selected) or any(k not in groups for k in selected):
-                        raise ValueError('Chọn bảng vàng và các nguồn khác nhau.')
+                    regular = data.get('regular',[])
+                    review_ids = [b,*extra[3:]]
+                    references_ids = extra[:3]+regular
+                    selected = [k for k in (a,*review_ids,*references_ids) if k]
+                    if (not a and not regular) or len(set(selected))!=len(selected) or any(k not in groups for k in selected):
+                        raise ValueError('Kiểm tra quyền truy cập và chọn các nguồn khác nhau.')
                     images = {}
-                    topics = await forum_topics(groups[a])
+                    topics = await forum_topics(groups[a]) if a else []
                     async def history(key,limit,media):
                         mark=int(data.get('marks',{}).get(key,0))
                         return await messages(key,None if mark else limit,media,min_id=mark)
-                    profiles = [] if topics else await history(a,500,images)
+                    profiles = [] if not a or topics else await history(a,None,images)
                     references = []
-                    reviews = await history(b,1000,None) if b else []
-                    for key in extra:
+                    reviews = []
+                    for key in review_ids:
                         if key:
-                            references.extend(await history(key,500,images))
+                            reviews.extend(await history(key,None,None))
+                    for key in references_ids:
+                        if key:
+                            references.extend(await history(key,None,images))
                     photos.clear()
                     photos.update(images)
                     return web.json_response(dict(profiles=profiles,reviews=reviews,topics=topics,references=references))

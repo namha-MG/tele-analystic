@@ -23,11 +23,12 @@ const demo=['Mai Anh','Hạ Vy','Ngọc Linh','Minh Thư','An Nhiên','Khánh Ly
  reviews:Array.from({length:[4,3,5,2,3,4][i]},(_,j)=>({date:now-(i+1)*840000-j*86400000,text:[
  'Đúng giờ, nói chuyện nhẹ nhàng và dễ gần.','Phản hồi tin nhắn nhanh, hẹn lịch rất tiện.','Ảnh giống bên ngoài, phong cách thanh lịch.','Vui vẻ, nhiệt tình, lịch buổi tối khá kín.','Rất thân thiện, nên nhắn trước khi đến.','Lịch thay đổi, nhớ xác nhận lại trước giờ hẹn.','Thông tin trên bảng đúng với trải nghiệm của mình.','Hẹn cuối tuần, chờ khoảng mười phút.','Trả lời hơi chậm nhưng trao đổi rõ ràng.','Gặp lần thứ hai, vẫn rất đúng giờ.'][i+j]}))
 }))
-let list=demo,tab=0,saved=new Set(),sources=[],account,interval,images=new Map(),stamp=''
+let list=demo,ordinary=[],tab=0,saved=new Set(),sources=[],account,interval,images=new Map(),stamp=''
 const nav=[...document.querySelectorAll('nav button')]
 const token=$('meta[name=local]').content, local=location.host==='127.0.0.1:8765'&&token!=='LOCAL_TOKEN'
 const secret=local?null:new URLSearchParams(location.hash.slice(1)).get('key')
-if(secret)history.replaceState(null,'',location.pathname+location.search)
+let reviewInvite=new URLSearchParams(location.hash.slice(1)).get('review')||''
+if(secret||reviewInvite)history.replaceState(null,'',location.pathname+location.search)
 const dlg=$('dialog'),panel=$('#panel')
 function modal(html,closeOutside=false){
  dlg.onclick=closeOutside?e=>{
@@ -47,7 +48,7 @@ $('#logo').insertAdjacentHTML('afterbegin',icon('crown'))
 $('#search').insertAdjacentHTML('afterbegin',icon('search'))
 for(let i=0;i<58;i++)$('#hero').insertAdjacentHTML('beforeend','<i aria-hidden=true style="left:'+Math.random()*100+'%;top:'+Math.random()*95+'%;font-size:'+(i%7?6:16)+'px;animation-delay:-'+i%4+'s">✦</i>')
 nav.forEach((b,i)=>{
- b.insertAdjacentHTML('afterbegin',icon(['crown','chat','save'][i]))
+ b.insertAdjacentHTML('afterbegin',icon(['crown','chat','save','user','image'][i]))
  b.onclick=()=>{tab=i;reset()}
 })
 function reset(){
@@ -63,9 +64,14 @@ function inTime(h,k){
  const [lo,hi]=[[],[m,m+1],[360,720],[720,1080],[1080,1440]][k]
  return a<b?a<hi&&b>lo:a<hi||b>lo
 }
+function avatarKey(p,fallback){
+ return p.accountMedia?.[0]?.key||(p.mediaUpdated&&fallback)||'@'+p.id
+}
 function pic(p){
- let i=p.sample
- return i==null?'<div class="pic" data-fallback="@'+esc(p.id)+'" data-photo="'+esc(p.photos[0]||p.accountMedia?.[0]?.key||'@'+p.id)+'">':'<div class="pic sample" style="background-position:'+i%3*50+'% '+(i<3?8:81)+'%">'
+ const i=p.sample
+ if(i!=null)return '<div class="pic sample" style="background-position:'+i%3*50+'% '+(i<3?8:81)+'%">'
+ const fallback=p.gallery?.find(m=>!m.video)?.key||p.photos[0]||''
+ return '<div class="pic" data-user="'+esc(p.id)+'" data-photo="'+esc(avatarKey(p,fallback))+'" data-fallback="'+esc(fallback)+'">'
 }
 const serviceCache=new WeakMap()
 function getServices(p){
@@ -94,9 +100,11 @@ const observer=new IntersectionObserver(entries=>entries.forEach(async e=>{
  if(!key)return
  try{
   if(!images.has(key))images.set(key,getMedia(key).then(blob=>URL.createObjectURL(blob)))
-  el.style.backgroundImage='url('+await images.get(key)+')'
+  const url=await images.get(key)
+  if(el.dataset.photo===key)el.style.backgroundImage='url('+url+')'
  }catch{
   images.delete(key)
+  if(el.dataset.photo!==key)return
   if(el.dataset.fallback&&el.dataset.fallback!==key){
    el.dataset.photo=el.dataset.fallback
    observer.observe(el)
@@ -124,10 +132,20 @@ async function fetchProfileMedia(p){
   if(!Array.isArray(entries)||loggingOut||uid!==account?.uid)throw Error('Không tải được hồ sơ.')
   p.accountMedia=entries
   p.mediaUpdated=Date.now()
-  const current=list.find(x=>x.id===p.id)
-  if(current&&current!==p){current.accountMedia=entries;current.mediaUpdated=p.mediaUpdated}
+   for(const people of [list,ordinary]){
+   const current=people.find(x=>x.id===p.id)
+   if(current&&current!==p){current.accountMedia=entries;current.mediaUpdated=p.mediaUpdated}
+  }
+  for(const el of document.querySelectorAll('.pic[data-user]')){
+   if(el.dataset.user!==p.id)continue
+   const avatar=avatarKey(p,el.dataset.fallback)
+   if(el.dataset.photo===avatar)continue
+   el.dataset.photo=avatar
+   el.style.backgroundImage=''
+   observer.observe(el)
+  }
   for(const el of document.querySelectorAll('.media-count')){
-   if(el.dataset.user===p.id)el.outerHTML=mediaCount(current||p)
+   if(el.dataset.user===p.id)el.outerHTML=mediaCount(p)
   }
   await persist()
  })()
@@ -143,39 +161,100 @@ const countObserver=new IntersectionObserver(entries=>{
   visibleCounts.add(target)
   countQueue=countQueue.then(async()=>{
    if(!target.isConnected||!visibleCounts.has(target)||loggingOut||Date.now()<countPause)return
-   const p=list.find(item=>item.id===target.dataset.user)
+   const p=(tab===4?ordinary:list).find(item=>item.id===target.dataset.user)
    if(!p||p.mediaUpdated||document.hidden)return
    await fetchProfileMedia(p)
   }).catch(e=>{if(e.limited)countPause=Math.max(waitUntil,Date.now()+60000)})
  }
 })
 function clearPhotos(){observer.disconnect();images.forEach(p=>p.then(url=>URL.revokeObjectURL(url)).catch(()=>{}));images.clear()}
+function reviewTab(q,sample){
+ const feed=sample?list.flatMap(p=>p.reviews.map(r=>({...r,owner:p.id,source:'Minh họa'}))).sort((a,b)=>b.date-a.date):snapshot?.reviews||[]
+ const profiles=new Map([...ordinary,...list].map(p=>[p.id,p]))
+ const select=$('#reviewSource'),selected=select.value
+ const names=new Map(account?.choices)
+ const groups=new Map()
+ for(const m of feed)groups.set(m.groupId||'demo',names.get(m.groupId)||m.source||'Review')
+ select.innerHTML='<option value="">Tất cả nguồn</option>'+[...groups].map(([id,name])=>'<option value="'+esc(id)+'">'+esc(name)+'</option>').join('')
+ if(groups.has(selected))select.value=selected
+ const buckets=new Map()
+ let count=0
+ for(const m of feed){
+  if(select.value&&select.value!==(m.groupId||'demo'))continue
+  const id=m.owner||'',p=profiles.get(id)
+  if(q&&!fold([p?.name,'@'+id,m.text,m.source].join(' ')).includes(q))continue
+  if(!buckets.has(id))buckets.set(id,[])
+  buckets.get(id).push(m)
+  count++
+ }
+ $('#summary span').textContent=count
+ const grid=$('#grid')
+ grid.replaceChildren()
+ for(const [id,messages] of buckets){
+  const p=profiles.get(id),box=document.createElement('details')
+  const label=p?p.name+' · @'+id:id?'@'+id:'Chưa xác định hồ sơ'
+  box.innerHTML='<summary>'+esc(label)+' <b>'+messages.length+' bài</b><small>'+date(messages[0].date)+' · '+esc(messages[0].source||'Review')+'</small><span>'+esc(messages[0].text.slice(0,150))+'</span></summary>'
+  if(p){
+   const button=document.createElement('button')
+   button.textContent='Xem hồ sơ'
+   button.onclick=()=>detail(p)
+   box.append(button)
+  }
+  box.ontoggle=()=>{
+   if(!box.open||box.querySelector('.full'))return
+   box.insertAdjacentHTML('beforeend',messages.map(m=>'<div class="full"><small>'+esc(m.source||'Review')+' · '+date(m.date)+'</small><p>'+esc(m.text)+'</p></div>').join(''))
+  }
+  grid.append(box)
+ }
+ if(!count)grid.innerHTML='<div class="empty">Không có review phù hợp. Kiểm tra nguồn trong Cấu hình nhóm.</div>'
+}
 function render(){
  const sample=list===demo
  $('#badge').textContent=sample?'✦  Dữ liệu mẫu':'●  Đồng bộ lúc '+stamp
  $('#account').innerHTML=icon('plane')+esc(account?.name||'Đăng nhập Telegram')
- const prices=list.filter(p=>p.price)
+ const area=$('#area')
+ area.hidden=tab!==4
+ $('#filters').classList.toggle('areaFilters',tab===4)
+ if(tab===4){
+  const last=area.value
+  const areas=[...new Set(ordinary.flatMap(p=>p.areas))].sort((a,b)=>a.localeCompare(b,'vi'))
+  area.innerHTML='<option value="">Tất cả khu vực</option>'+areas.map(name=>'<option>'+esc(name)+'</option>').join('')
+  if(areas.includes(last))area.value=last
+ }
+ const people=tab===4?ordinary.filter(p=>!area.value||p.areas.includes(area.value)):
+  tab===2?[...new Map([...ordinary,...list].map(p=>[p.id,p])).values()]:list
+ $('#hero h1').innerHTML=(tab===4?'Tổng hợp đào':'Bảng vàng')+' <span>✦</span>'
+ const prices=people.filter(p=>p.price)
  const avg=prices.length?Math.round(prices.reduce((a,p)=>a+p.price,0)/prices.length):0
- $('#stats').innerHTML=[['user','Hồ sơ',list.length],['chat','Review',list.reduce((a,p)=>a+p.reviews.length,0)],['price','Giá trung bình',money(avg)]].map(([k,s,n])=>'<div class="stat">'+icon(k)+'<div><small>'+s+'</small><b>'+n+'</b></div></div>').join('')
+ $('#stats').innerHTML=[['user','Hồ sơ',people.length],['chat','Review',(!sample&&tab!==4&&snapshot?.reviews?.length)||people.reduce((a,p)=>a+p.reviews.length,0)],['price','Giá trung bình',money(avg)]].map(([k,s,n])=>'<div class="stat">'+icon(k)+'<div><small>'+s+'</small><b>'+n+'</b></div></div>').join('')
  nav.forEach((b,i)=>b.classList.toggle('active',i===tab))
  const q=fold($('#search input').value.trim()),k=$('#price').selectedIndex,t=$('#time').selectedIndex,s=$('#sort').selectedIndex
  const massage=$('#massage').value,overnight=$('#overnight').value
- let items=list.filter(p=>fold(p.name+' @'+p.id).includes(q)&&(!k||p.price&&[true,p.price<5e5,p.price>=5e5&&p.price<1e6,p.price>=1e6][k])&&inTime(p.hours,t)&&(tab!==2||saved.has(p.id))&&(!massage||getServices(p).state.massage===massage)&&(!overnight||getServices(p).state.overnight===overnight))
+ let items=people.filter(p=>fold(p.name+' @'+p.id+' '+(p.areas||[]).join(' ')).includes(q)&&(!k||p.price&&[true,p.price<5e5,p.price>=5e5&&p.price<1e6,p.price>=1e6][k])&&inTime(p.hours,t)&&(tab!==2||saved.has(p.id))&&(!massage||getServices(p).state.massage===massage)&&(!overnight||getServices(p).state.overnight===overnight))
  let rows=items.flatMap(p=>tab===1?p.reviews.map(r=>({p,r})):[{p,r:p.reviews[0]}])
  rows.sort(({p:a,r:x},{p:b,r:y})=>s===3?b.reviews.length-a.reviews.length:s?(a.price&&b.price?(a.price-b.price)*(s===1?1:-1):Number(!!b.price)-Number(!!a.price)):tab===1?y.date-x.date:b.date-a.date)
- $('#summary').innerHTML='<div>'+['Danh sách hồ sơ','Review mới nhất','Hồ sơ đã lưu'][tab]+' <span>'+rows.length+'</span></div>'+(sample?'':'<button id="sync">'+icon('sync')+' Cập nhật</button>')
+ $('#summary').innerHTML='<div>'+['Danh sách hồ sơ','Review mới nhất','Hồ sơ đã lưu','Review đào','Tổng hợp đào'][tab]+' <span>'+rows.length+'</span></div>'+(sample?'':'<button id="sync">'+icon('sync')+' Cập nhật</button>')
  if(account?.uid){
   $('#summary').insertAdjacentHTML('beforeend','<button id="configure">Cấu hình nhóm</button>')
   $('#configure').onclick=()=>login(account,true)
  }
  if($('#sync'))$('#sync').onclick=()=>sync(sources)
+ $('#filters').classList.toggle('reviewFilters',tab===3)
+ $('#reviewSource').hidden=tab!==3
+ $('#grid').classList.toggle('reviewFeed',tab===3)
+ $('#search input').placeholder=tab===3?'Tìm tên, @username hoặc nội dung review…':'Tìm tên hoặc @username…'
+ if(tab===3){
+  observer.disconnect()
+  countObserver.disconnect()
+  return reviewTab(q,sample)
+ }
  if(!sample&&account?.topicSupport){
   $('#summary').insertAdjacentHTML('beforeend','<button id="enrich">Tra giá theo @</button>')
-  $('#enrich').onclick=()=>enrichAll(list,sources)
+  $('#enrich').onclick=()=>enrichAll(people,sources)
  }
  observer.disconnect()
  countObserver.disconnect()
- $('#grid').innerHTML=rows.map(({p,r})=>'<article tabindex="0">'+pic(p)+'<span class="count">'+icon('chat')+p.reviews.length+' review</span><button aria-label="Lưu hồ sơ" aria-pressed="'+saved.has(p.id)+'" class="save '+(saved.has(p.id)?'saved':'')+'">'+icon('save')+'</button><div class="identity"><b>'+esc(p.name)+'</b><span>@'+p.id+'</span></div></div><div class="body">'+info(p)+'<div class="review"><div class="meta">'+icon('chat')+(tab===1?esc(r.source||'Review'):'Review mới nhất')+'<small>'+(r?date(r.date):'')+'</small></div><div class="excerpt">'+esc(r?.text||'Chưa có review khớp')+'</div></div></div></article>').join('')||'<div class="empty">'+(tab===2&&!saved.size?'Nhấn biểu tượng lưu trên thẻ để giữ hồ sơ trên thiết bị này.':!list.length?'Chưa nhận diện được hồ sơ có một @username. Kiểm tra lại nhóm.':'Không tìm thấy kết quả. <button id="reset">Xóa bộ lọc</button>')+'</div>'
+ $('#grid').innerHTML=rows.map(({p,r})=>'<article tabindex="0">'+pic(p)+'<span class="count">'+icon('chat')+p.reviews.length+' review</span><button aria-label="Lưu hồ sơ" aria-pressed="'+saved.has(p.id)+'" class="save '+(saved.has(p.id)?'saved':'')+'">'+icon('save')+'</button><div class="identity"><b>'+esc(p.name)+'</b><span>@'+p.id+'</span></div></div><div class="body">'+areaLabel(p)+info(p)+'<div class="review"><div class="meta">'+icon('chat')+(tab===1?esc(r.source||'Review'):'Review mới nhất')+'<small>'+(r?date(r.date):'')+'</small></div><div class="excerpt">'+esc(r?.text||'Chưa có review khớp')+'</div></div></div></article>').join('')||'<div class="empty">'+(tab===2&&!saved.size?'Nhấn biểu tượng lưu trên thẻ để giữ hồ sơ trên thiết bị này.':tab===4&&!ordinary.length?'Chưa có hồ sơ nhóm thường. Thêm nhóm trong Cấu hình nhóm.':!people.length&&tab!==4?'Chưa nhận diện được hồ sơ có một @username. Kiểm tra lại nhóm.':'Không tìm thấy kết quả. <button id="reset">Xóa bộ lọc</button>')+'</div>'
  if($('#reset'))$('#reset').onclick=reset
  document.querySelectorAll('article').forEach((el,i)=>{
   const {p,r}=rows[i]
@@ -188,8 +267,11 @@ function render(){
  })
  loadPhotos()
 }
+function areaLabel(p){
+ return p.areas?'<div class="areaLabel">'+esc(p.areas.join(' · '))+'</div>':''
+}
 function detail(p,r){
- modal('<h2>'+esc(p.name)+'</h2>'+pic(p)+'</div>'+info(p)+'<p>'+(list===demo?'@'+p.id+' · Hồ sơ minh họa':'<a href="https://t.me/'+p.id+'" target="_blank" rel="noopener">@'+p.id+'</a>')+'</p>'+(p.text?'<details><summary>Bài gốc · '+date(p.date)+'</summary><p>'+esc(p.text)+'</p></details>':'')+'<h3>Review ('+p.reviews.length+')</h3>'+p.reviews.map(m=>'<div class="full"><small>'+date(m.date)+(r===m&&tab===1?' · Đang xem':'')+'</small><p>'+esc(m.text)+'</p></div>').join(''),true)
+ modal('<h2>'+esc(p.name)+'</h2>'+pic(p)+'</div>'+areaLabel(p)+info(p)+'<p>'+(list===demo?'@'+p.id+' · Hồ sơ minh họa':'<a href="https://t.me/'+p.id+'" target="_blank" rel="noopener">@'+p.id+'</a>')+'</p>'+(p.text?'<details><summary>Bài gốc · '+date(p.date)+'</summary><p>'+esc(p.text)+'</p></details>':'')+'<h3>Review ('+p.reviews.length+')</h3>'+p.reviews.map(m=>'<div class="full"><small>'+esc(m.source||'Review')+' · '+date(m.date)+(r===m&&tab===1?' · Đang xem':'')+'</small><p>'+esc(m.text)+'</p></div>').join(''),true)
  loadPhotos()
  panel.querySelector('.service-tags').insertAdjacentHTML('afterend',serviceTable(p))
  if(list!==demo){galleryPanel(p);sourcePanel(p)}
@@ -228,7 +310,7 @@ function waitSeconds(e){
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 let nextLookup=0
 async function api(action,data={}){
- const read=['sync','topic','search','schedule','bio','photo','groups'].includes(action)
+ const read=['sync','reviewInvite','topic','search','schedule','bio','photo','groups'].includes(action)
  if(action==='state'||action==='logout')return requestTelegram(action,data)
  const context=panel.firstElementChild
  const batch=enrichAll.batch
@@ -255,7 +337,7 @@ async function api(action,data={}){
 }
 async function requestTelegram(action,data){
  if(!local){
-  const web=await import('./browser.bundle.js?v=gallery')
+  const web=await import('./browser.bundle.js?v=areas1')
   return web.api(action,data,secret)
  }
  const res=await fetch('/api/'+action,{method:'POST',headers:{'X-Local':token,'Content-Type':'application/json'},body:JSON.stringify(data)})
@@ -318,7 +400,28 @@ function phoneScreen(s){
  })
  field.onkeydown=e=>{if(e.key==='Enter')$('#continue').click()}
 }
-function login(s,settings=false,selected){
+function groupLines(groups=[]){
+ return groups.map(g=>g.link+(g.area?' | '+g.area:'')).join('\n')
+}
+async function resolveGroups(text,stored=[],regular=false){
+ const groups=new Map(),choices=new Map(account.choices)
+ for(const [index,row] of text.split(/\r?\n/).entries()){
+  if(!row.trim())continue
+  const [link,area='']=row.split('|').map(x=>x.trim())
+  const known=stored.find(g=>g.link===link&&choices.has(g.id))
+  let id=known?.id||link.match(/^\[(-?\d+)\]/)?.[1]
+  if(!id){
+   const invite=link.match(/^https?:\/\/t\.me\/(?:\+|joinchat\/)([\w-]+)\/?$/i)
+   const username=link.match(/^(?:https?:\/\/t\.me\/|@)([a-z][a-z0-9_]{3,31})\/?$/i)?.[1]
+   if(!invite&&!username)throw Error('Link Telegram không hợp lệ ở dòng '+(index+1)+'.')
+   id=(await api('reviewInvite',invite?{hash:invite[1]}:{username})).id
+  }
+  if(!choices.has(id))throw Error('Nhóm không còn trong danh sách. Hãy tải lại nhóm.')
+  groups.set(id,{id,link,area:regular?area:''})
+ }
+ return [...groups.values()]
+}
+function login(s,settings=false,selected,config,draft){
  clearInterval(interval)
  if(!local&&(s.phase==='phone'||s.phase==='code'||(s.configured&&prefersPhone()&&['off','expired'].includes(s.phase)))){
   phoneScreen(s)
@@ -328,23 +431,51 @@ function login(s,settings=false,selected){
   render()
   const choices=s.choices||[]
   selected??=sources
-  const fields=['Nhóm hồ sơ (Bảng vàng)','Nhóm review','Nhóm giá 1','Nhóm giá 2','Nhóm giá 3']
+  config??=snapshot
+  const savedLinks=config?.reviewLinks||[]
+  const manualReview=selected.slice(5).find(id=>!savedLinks.some(g=>g.id===id))
+  const fields=['Nhóm hồ sơ (Bảng vàng)','Nhóm review','Nhóm giá 1','Nhóm giá 2','Nhóm giá 3','Nhóm review bổ sung']
   const selectors=fields.map((label,i)=>{
-   const options=choices.map(([id,name])=>'<option value="'+esc(id)+'" '+(id===selected[i]?'selected':'')+'>'+esc(name)+'</option>').join('')
+   const options=choices.map(([id,name])=>'<option value="'+esc(id)+'" '+(id===(i===5?manualReview:selected[i])?'selected':'')+'>'+esc(name)+'</option>').join('')
    return '<label>'+label+'<select '+(i===0?'id="a"':i===1?'id="b"':'class="extra"')+'><option value="">'+(i?'Bỏ qua':'Chọn nhóm')+'</option>'+options+'</select></label>'
   }).join('')
-  modal('<h2>Cấu hình nhóm · '+esc(s.name)+'</h2><p>Chọn nhóm hồ sơ để thống kê. Nhóm review và các nhóm giá là tùy chọn. Đổi nguồn sẽ thay thế dữ liệu và mục đã lưu sau khi đồng bộ thành công.</p>'+selectors+'<div class="actions"><button class="primary" id="go">Lưu và đồng bộ</button><button id="groups">Tải lại nhóm</button><button id="out">Đăng xuất</button></div>')
-  const values=()=>Array.from(panel.querySelectorAll('select'),el=>el.value)
-  bind('#go',()=>{
-   const ids=values(),chosen=ids.filter(Boolean)
-   if(!ids[0])throw Error('Hãy chọn nhóm hồ sơ.')
-   if(new Set(chosen).size!==chosen.length)throw Error('Mỗi nhóm chỉ được chọn một lần.')
+  const groupOptions=choices.map(([id,n])=>'<option value="'+esc(id)+'">'+esc(n)+'</option>').join('')
+  modal('<h2>Cấu hình nhóm · '+esc(s.name)+'</h2><p>Chọn Bảng vàng hoặc thêm nhóm thường. Đổi Bảng vàng sẽ xóa mục đã lưu.</p><div id="baseGroups">'+selectors+'</div>'+
+   '<label>Link nhóm review · mỗi dòng một link<textarea rows="3" id="reviewInvite" placeholder="https://t.me/+…"></textarea></label>'+
+   '<h3>Tổng hợp đào</h3><p>Tab này lấy hồ sơ từ nhóm giá và các nhóm thường bên dưới.</p>'+
+   '<div class="actions"><select id="regularChoice" aria-label="Chọn nhóm thường"><option value="">Chọn nhóm đã tham gia</option>'+groupOptions+'</select><button id="addRegular">Thêm nhóm</button></div>'+
+   '<label>Nhóm thường · mỗi dòng một link<textarea id="regularLinks" rows="4" placeholder="https://t.me/… | Cầu Giấy"></textarea></label>'+
+   '<small>Có thể thêm | Khu vực sau link nếu bài không ghi địa điểm. Xóa dòng để bỏ nhóm. Link lưu riêng trên trình duyệt theo tài khoản. Chỉ đọc nhóm đã tham gia.</small>'+
+   '<div class="actions"><button class="primary" id="go">Lưu và đồng bộ</button><button id="groups">Tải lại nhóm</button><button id="out">Đăng xuất</button></div>')
+  $('#reviewInvite').value=draft?.review??[groupLines(savedLinks),reviewInvite].filter(Boolean).join('\n')
+  $('#regularLinks').value=draft?.regular??groupLines(config?.regular)
+  $('#addRegular').onclick=()=>{
+   const group=$('#regularChoice'),field=$('#regularLinks')
+   if(!group.value)return
+   const name=group.selectedOptions[0].text.replace(/[|\r\n]/g,' ')
+   field.value=[field.value.trim(),'['+group.value+'] '+name].filter(Boolean).join('\n')
+   group.value=''
+   field.focus()
+  }
+  const values=()=>Array.from(panel.querySelectorAll('#baseGroups select'),el=>el.value)
+  bind('#go',async()=>{
    if(syncing)throw Error('Đang đồng bộ. Hãy thử lại khi hoàn tất.')
-   return sync(ids)
+   const ids=values(),field=$('#reviewInvite')
+   const regularText=$('#regularLinks').value
+   const reviewLinks=await resolveGroups(field.value,savedLinks)
+   const regular=await resolveGroups(regularText,config?.regular,true)
+   if(!dlg.open||!field.isConnected)return
+   if(!ids[5])ids.pop()
+   for(const g of reviewLinks)if(g.id!==ids[1]&&!ids.slice(5).includes(g.id))ids.push(g.id)
+   const chosen=[...ids.filter(Boolean),...regular.map(g=>g.id)]
+   if(!ids[0]&&!regular.length)throw Error('Hãy chọn nhóm hồ sơ hoặc thêm nhóm thường.')
+   if(new Set(chosen).size!==chosen.length)throw Error('Mỗi nhóm chỉ được chọn một lần.')
+   reviewInvite=''
+   return sync(ids,false,false,{regular,reviewLinks})
   })
   bind('#groups',async()=>{
    const next=await api('groups')
-   if(dlg.open&&$('#groups'))login(next,true,values())
+   if(dlg.open&&$('#groups'))login(next,true,values(),config,{review:$('#reviewInvite').value,regular:$('#regularLinks').value})
   })
  }else if(s.phase==='password'){
   modal('<h2>Xác minh hai bước</h2><input type="password" id="pass" placeholder="Mật khẩu Telegram" autocomplete="off"><div class="actions"><button class="primary" id="verify">Xác nhận</button><button id="out">Hủy</button></div>')
@@ -404,7 +535,7 @@ async function restoreDashboard(){
   const s=await api('state')
   if(s.revoked)await archive.clear()
   if(s.phase!=='ready'){
-   if(secret||s.phase!=='off'||location.hash==='#login')login(s)
+   if(secret||reviewInvite||s.phase!=='off'||location.hash==='#login')login(s)
    return
   }
   await startDashboard(s)
@@ -415,34 +546,43 @@ async function startDashboard(s){
  const stored=s.uid&&await archive.get(s.uid,'snapshot').catch(()=>null)
  const ids=stored?.sources||[]
  const available=new Map(s.choices)
- if(!s.uid||!ids[0]||ids.some(key=>key&&!available.has(key))){
+ const regularIds=(stored?.regular||[]).map(g=>g.id)
+ if(!s.uid||(!ids[0]&&!regularIds.length)||[...ids,...regularIds].some(key=>key&&!available.has(key))){
   const warning=!s.uid?'Hãy cập nhật máy chủ cục bộ.':ids.length?'Có nhóm đã lưu không còn trong danh sách. Kiểm tra lại nguồn hoặc tải lại nhóm.':''
-  login({...s,warning:s.warning||warning},true,ids)
+  login({...s,warning:s.warning||warning},true,ids,stored)
   return
  }
  snapshot=stored
  saved=new Set(stored.saved)
+ if(!ids[0])tab=4
+ ordinary=stored.ordinary||[]
  list=stored.items
+ for(const p of [...list,...(stored.ordinary||[])])restorePrice(p)
  sources=ids
  stamp=date(stored.updated)
  reset()
+ if(reviewInvite)return login(s,true,ids)
  if(dlg.open)dlg.close()
  notice('Đã mở dữ liệu đã lưu · Đang kiểm tra tin mới…')
  await sync(ids,true)
 }
-async function sync(ids,background=false,full=false){
+async function sync(ids,background=false,full=false,config=snapshot){
+ const regular=config?.regular||[],reviewLinks=config?.reviewLinks||[]
+ const regularIds=regular.map(g=>g.id)
+ const sameRegular=regularIds.join()===(snapshot?.regular||[]).map(g=>g.id).join()
  if(syncing||loggingOut)return
  if(ids.length<5)ids=ids.concat(Array(5-ids.length).fill(''))
  syncing=true
  enrichAll.batch=Symbol()
- const previous=!full&&snapshot&&ids.join()===sources.join()?snapshot:null
+ const addedReview=ids[5]&&ids[5]!==sources[5]
+ const previous=!full&&sameRegular&&snapshot?.reviewVersion===1&&ids.join()===sources.join()?snapshot:null
  if(!background)modal('<h2>Đang đồng bộ…</h2><p>Đang đọc các nguồn Telegram đã chọn.</p>')
  const note=background?null:panel.querySelector('p')
  const cancelled=()=>loggingOut||(!background&&(!dlg.open||!note.isConnected))
  try{
-  const payload=await api('sync',{sources:ids,marks:cursors(previous)})
+  const payload=await api('sync',{sources:ids,regular:regularIds,marks:cursors(previous)})
   if(!payload.profiles||!account.uid)throw Error('Hãy mở bản mới trên Pages hoặc khởi động lại máy chủ cục bộ.')
-  payload.sources=ids
+  Object.assign(payload,{sources:ids,regular,reviewLinks})
   const result=await collectDelta(payload,previous,async(topic,offset,minId)=>{
    if(cancelled())throw new DOMException('Đã hủy','AbortError')
    return api('topic',{group:ids[0],topic,offset,minId})
@@ -451,21 +591,27 @@ async function sync(ids,background=false,full=false){
    if(note)note.textContent='Đang kiểm tra topic '+n+' / '+total
   })
   if(cancelled())return
-  if(ids.join()!==sources.join()){saved.clear();clearPhotos()}
+  if(ids[0]!==sources[0]){saved.clear();clearPhotos()}
   account.topicSupport=true
   snapshot=result
   sources=ids
+  ordinary=result.ordinary
   list=result.items
   stamp=date(result.updated)
-  if(!background){tab=0;reset();dlg.close()}else render()
-  notice((previous?result.count+' tin mới':list.length+' hồ sơ')+' · '+result.skipped+' topic chưa rõ tài khoản'+(result.failed?' · '+result.failed+' topic lỗi, sẽ thử lại':''))
+  if(!background){
+   if(!ids[0]||(!sameRegular&&regular.length))tab=4
+   else if(addedReview)tab=3
+   reset()
+   dlg.close()
+  }else render()
+  notice((previous?result.count+' tin mới':list.length+' hồ sơ Bảng vàng · '+ordinary.length+' hồ sơ nhóm thường')+' · '+result.skipped+' topic chưa rõ tài khoản'+(result.failed?' · '+result.failed+' topic lỗi, sẽ thử lại':''))
   await persist()
   const missing=list.filter(p=>!p.price&&!p.lookedUp&&!previous?.items.some(old=>old.id===p.id))
   if(missing.length&&!loggingOut)enrichAll(missing,ids)
  }catch(e){
   if(cancelled())return
   if(background)notice('Đang dùng dữ liệu đã lưu · Chưa cập nhật được. Bấm Cập nhật để thử lại.')
-  else{login(account,true,ids);fail(e)}
+  else{login(account,true,ids,config);fail(e)}
  }finally{syncing=false}
 }
 $('#account').onclick=async()=>{
@@ -477,13 +623,13 @@ $('#account').onclick=async()=>{
   if(dlg.open)login(next)
  }catch(e){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}
 }
-if(local||secret||localStorage.getItem('telescope-telegram-v1'))restoreDashboard()
+if(local||secret||reviewInvite||localStorage.getItem('telescope-telegram-v1'))restoreDashboard()
 function sourcePanel(p){
  const box=document.createElement('section')
  box.className='sources'
  panel.querySelector('h3').before(box)
  const posts=p.posts||[]
- const summaries=posts.filter((m,i)=>posts.findIndex(x=>x.source===m.source&&x.rates.join()===m.rates.join())===i)
+ const summaries=posts.filter(m=>m.rates.length).sort((a,b)=>b.date-a.date).filter((m,i,all)=>all.findIndex(x=>x.source===m.source&&x.rates.join()===m.rates.join())===i)
  const rates=t=>prices(t).map(money).join(' · ')
  const postHtml=m=>'<details><summary>'+esc(m.source||'Bài đăng')+' · '+date(m.date)+'<br><b>'+esc(m.rates.map(money).join(' · '))+'</b></summary><p>'+esc(m.text)+'</p></details>'
  box.innerHTML='<h3>Giá theo nguồn</h3>'+summaries.map(postHtml).join('')+'<h3>Bio và lịch riêng</h3><button id="bio" class="secondary">Đọc bio @'+p.id+'</button><div id="bioText"></div><label>Nhóm hoặc kênh riêng<select id="booking"></select></label><button class="primary" id="lookup">Đọc bảng giá và lịch</button><div id="slots"></div>'
@@ -545,10 +691,10 @@ function sourcePanel(p){
  })
 }
 async function enrich(p,ids,force=false){
- for(const group of ids.slice(2).filter(Boolean)){
+ for(const group of ids.slice(2,5).filter(Boolean)){
   const data=await api('search',{group,username:p.id})
   for(const m of data.rows){
-   const matches=handles(m).filter(id=>list.some(item=>item.id===id))
+   const matches=handles(m).filter(id=>id===p.id||list.some(item=>item.id===id))
    if(matches.length===1&&matches[0]===p.id)addReference(p,{...m,extra:true})
   }
  }

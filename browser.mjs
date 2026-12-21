@@ -1,4 +1,4 @@
-import {TelegramClient,WebCryptoProvider,Long,Message,PeersIndex,networkMiddlewares} from '@mtcute/web'
+import {TelegramClient,WebCryptoProvider,Long,Message,getMarkedPeerId,PeersIndex,networkMiddlewares} from '@mtcute/web'
 import QR from 'qrcode'
 import {phoneFlow,normalizeNumber} from './phone.mjs'
 import encrypted from './config.lock.json'
@@ -122,7 +122,7 @@ async function messages(id,limit,media,peer=peers.get(id),items=null,minId=0){
   if(m.id<=minId)break
   const photo=media&&['photo','video'].includes(m.media?.type)&&!m.media.ttlSeconds?id+'_'+m.id:''
   if(photo)media.set(photo,m.media)
-  if(photo||m.text)rows.push({messageId:m.id,groupId:id,text:m.text||'',source:state.choices?.find(([key])=>id===key)?.[1]||m.chat.displayName,date:m.date.getTime(),album:m.groupedIdUnique||'',photo,video:!!photo&&m.media.type==='video',
+  if(photo||m.text)rows.push({messageId:m.id,replyId:m.raw?.replyTo?.replyToMsgId,groupId:id,text:m.text||'',source:state.choices?.find(([key])=>id===key)?.[1]||m.chat.displayName,date:m.date.getTime(),album:m.groupedIdUnique||'',photo,video:!!photo&&m.media.type==='video',
     links:m.entities.filter(e=>e.kind==='text_link').map(e=>e.params.url)})
  }
  return rows
@@ -219,6 +219,19 @@ export async function api(action,data,secret){
   resolvePassword(data.password)
  }else if(action==='logout')await close()
  else if(action==='groups')await groups()
+ else if(action==='reviewInvite'){
+  if(data.username){
+   const chat=await client.getFullChat('@'+data.username)
+   const id=String(chat.id)
+   if(!peers.has(id))throw Error('Chỉ đọc được nhóm đã tham gia. Hãy tải lại danh sách nhóm.')
+   return {id}
+  }
+  const invite=await client.call({_: 'messages.checkChatInvite',hash:data.hash})
+  if(invite._!=='chatInviteAlready')throw Error('Tài khoản chưa tham gia nhóm này.')
+  const id=String(getMarkedPeerId(invite.chat.id,invite.chat._==='channel'?'channel':'chat'))
+  if(!peers.has(id))throw Error('Hãy tải lại danh sách nhóm và thử lại.')
+  return {id}
+ }
  else if(action==='bio'){
   const user=await client.getFullUser('@'+data.username)
   const channel=user.personalChannel
@@ -245,13 +258,14 @@ export async function api(action,data,secret){
   const items=await client.searchMessages({chatId:peer,query:'@'+data.username,limit:50})
   return {rows:await messages(data.group,50,null,peer,items)}
  }else if(action==='sync'){
-  const [a,b,...extra]=data.sources
-  const selected=data.sources.filter(Boolean)
-  if(!a||new Set(selected).size!==selected.length||selected.some(k=>!peers.has(k)))throw Error('Chọn bảng vàng và các nguồn khác nhau.')
+  const [a,b,c,d,e,...moreReviews]=data.sources
+  const regular=data.regular||[]
+  const selected=[...data.sources,...regular].filter(Boolean)
+  if((!a&&!regular.length)||new Set(selected).size!==selected.length||selected.some(k=>!peers.has(k)))throw Error('Kiểm tra quyền truy cập và chọn các nguồn khác nhau.')
   const next=new Map()
-  const board=await client.getFullChat(peers.get(a))
+  const board=a&&await client.getFullChat(peers.get(a))
   const topics=[],seen=new Set()
-  if(board.isForum){
+  if(board?.isForum){
    let offset
    do{
     const page=await client.getForumTopics(board.inputPeer,{offset,limit:100})
@@ -266,10 +280,11 @@ export async function api(action,data,secret){
    }while(offset)
   }
   const history=(id,limit,media)=>messages(id,limit,media,peers.get(id),null,data.marks?.[id]||0)
-  const profiles=topics.length?[]:await history(a,500,next)
-  const reviews=b?await history(b,1000):[]
-  const references=[]
-  for(const k of extra)if(k)references.push(...await history(k,500,next))
+  const profiles=!a||topics.length?[]:await history(a,Infinity,next)
+  let reviews=[]
+  for(const id of [b,...moreReviews])if(id)reviews=reviews.concat(await history(id,Infinity))
+  let references=[]
+  for(const k of [c,d,e,...regular])if(k)references=references.concat(await history(k,Infinity,next))
   photos=next
   return {profiles,reviews,topics,references}
  }else if(action==='profileMedia')return profileMedia(data.username)

@@ -4,7 +4,7 @@
 
 ## Dùng trực tiếp trên GitHub Pages
 
-Mở liên kết riêng từ TeleScope-private.txt trên máy tin cậy, bấm Tạo mã QR và quét trong Telegram → Cài đặt → Thiết bị. Không cần chạy Python. Liên kết có khóa mở cấu hình ứng dụng Telegram trong phần sau dấu #. Giữ kín như mật khẩu. Khóa được xóa khỏi thanh địa chỉ sau khi mở. Khi tải lại trang hãy mở lại liên kết riêng. Liên kết công khai cho phép nhập thông tin API riêng.
+Mở trang công khai, bấm Đăng nhập Telegram và quét QR trên điện thoại. Không cần Python hoặc nhập thông tin ứng dụng. Mỗi người dùng tài khoản Telegram riêng. Cấu hình ứng dụng dùng chung có thể được trích xuất từ bản build Pages. Biến PUBLIC_TELEGRAM_APP_KEY được đưa vào mã JavaScript công khai.
 
 Mỗi tab chạy một phiên Telegram trong bộ nhớ và kết nối tới Telegram bằng WebSocket. Đăng xuất trước khi đóng tab. Nếu quên, hãy kết thúc phiên trong Telegram → Thiết bị. Không chia sẻ QR hoặc liên kết riêng. Chỉ sử dụng khi tin cậy mã đang được triển khai. Không tải .env và TeleScope-private.txt lên GitHub.
 

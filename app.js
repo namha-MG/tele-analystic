@@ -182,8 +182,13 @@ async function sync(ids){
  }catch(e){login(account);fail(e)}
 }
 $('#account').onclick=async()=>{
-
- try{login(await api('state'))}catch(e){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}
+ try{
+  modal('<h2>Đang kết nối Telegram…</h2>')
+  const s=await api('state')
+  if(!dlg.open)return
+  const next=s.configured&&s.phase==='off'?await api('login'):s
+  if(dlg.open)login(next)
+ }catch(e){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}
 }
 if(local||secret)api('state').then(s=>{if(secret||s.phase!=='off'||location.hash==='#login')login(s)}).catch(e=>{if(secret){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}})
 function extraSources(s){

@@ -74,7 +74,8 @@ async function close(){
  state={phase:'off'}
 }
 export async function api(action,data,secret){
- if(secret&&!config)config=await unlock(secret)
+ const key=PUBLIC_TELEGRAM_APP_KEY||secret
+ if(key&&!config)config=await unlock(key)
  if(action==='login'){
   const {id,hash}=data.id!==undefined?data:config||{}
   if(!/^\d{1,10}$/.test(id)||!/^\w{32}$/.test(hash))throw Error('Kiểm tra API ID và API Hash.')

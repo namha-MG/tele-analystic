@@ -28,7 +28,9 @@ jobs:
           pip install -r requirements.txt
           python -m unittest -v
           pnpm install --frozen-lockfile --ignore-scripts
-          node build.mjs
+      - run: node build.mjs
+        env:
+          PUBLIC_TELEGRAM_APP_KEY: ${{ vars.PUBLIC_TELEGRAM_APP_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

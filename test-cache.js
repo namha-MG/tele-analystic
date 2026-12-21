@@ -93,34 +93,54 @@ async function run(){
  assert.equal(view.document.querySelectorAll('article').length,1)
  view.document.querySelector('article').click()
  assert.match(view.document.querySelector('.tariffs').textContent,/Massage 90 phút/)
+ const dialog=view.document.querySelector('dialog')
+ dialog.getBoundingClientRect=()=>({left:10,right:200,top:10,bottom:300})
+ dialog.dispatchEvent(new view.MouseEvent('click',{clientX:20,clientY:20}))
+ assert.ok(dialog.open)
+ dialog.dispatchEvent(new view.MouseEvent('click',{clientX:5,clientY:20}))
+ assert.equal(dialog.open,false)
  view.close()
  const auto=page()
- const targets=['-1004439953549','-1004483856453','-1003987791421','-1003910201265','-1005']
- const groups=targets.map((id,i)=>[id,i===4?'✨ Check Verify Hà Nội 2':'Đã đổi tên'])
- groups.unshift(['-10','Bảng Vàng Kiểm Định Check Verify'])
- let called=[]
+ const get=q=>auto.document.querySelector(q)
+ const config={...session,uid:'777'}
+ const called=[]
  auto.api=async(action,data)=>{
+  if(action==='groups')return config
   assert.equal(action,'sync')
   called.push([...data.sources])
   return {profiles:[],reviews:[],references:[],topics:[]}
  }
- await auto.login({...session,uid:'777',choices:groups})
+ await auto.login(config)
+ get('dialog').dispatchEvent(new auto.MouseEvent('click',{clientX:5}))
+ assert.ok(get('dialog').open)
+ get('#go').click()
+ await waitFor(()=>!get('#go').disabled)
+ assert.match(get('#error').textContent,/chọn nhóm hồ sơ/)
+ get('#a').value=get('#b').value='2'
+ get('#go').click()
+ await waitFor(()=>!get('#go').disabled)
+ assert.match(get('#error').textContent,/một lần/)
+ get('#b').value='1'
+ const reload=get('#groups')
+ reload.click()
+ await waitFor(()=>!reload.isConnected)
+ assert.equal(called.length,0)
+ await get('#go').onclick({currentTarget:get('#go')})
+ const targets=['2','1','','','']
  assert.deepEqual(called,[targets])
- assert.equal(auto.document.querySelector('dialog').open,false)
- await auto.login({...session,uid:'777',choices:groups})
- assert.equal(called.length,1)
+ await auto.startDashboard(config)
+ assert.deepEqual(called,[targets,targets])
+ get('#configure').click()
  assert.deepEqual([...auto.document.querySelectorAll('dialog select')].map(s=>s.value),targets)
- await auto.startDashboard({...session,uid:'778',choices:groups.slice(0,-1)})
- assert.deepEqual(called[1],[...targets.slice(0,-1),''])
+ get('#a').value='3'
+ get('#b').value=''
+ await get('#go').onclick({currentTarget:get('#go')})
+ assert.deepEqual(called[2],['3','','','',''])
+ await auto.startDashboard({...config,choices:session.choices.slice(0,2)})
+ assert.equal(called.length,3)
+ assert.equal(get('#a').value,'')
+ assert.match(get('#error').textContent,/không còn/)
  auto.close()
- const picker=page()
- const choices=[['-33','AE Check Verify'],['-1004483856453','Nhóm đổi tên']]
- picker.login({...session,choices},true)
- assert.equal(picker.document.querySelector('#b').value,'-1004483856453')
- assert.equal(picker.defaultReview([['-4483856453','Nhóm']]),'-4483856453')
- assert.equal(picker.defaultReview([choices[0]]),'')
- assert.equal(picker.defaultReview(choices,['-1004483856453']),'')
- picker.close()
  const first=page()
  first.api=mock
  first.login(session,true)

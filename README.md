@@ -10,6 +10,8 @@ Sau khi đăng nhập, trình duyệt lưu phiên Telegram trong IndexedDB. Dùn
 
 ## Cập nhật và thư viện
 
+Lần đầu đăng nhập, chọn một nhóm hồ sơ, tối đa một nhóm review và ba nhóm giá khác nhau rồi bấm **Lưu và đồng bộ**. Bấm **Cấu hình nhóm** để đổi nguồn. Nếu nhóm đã lưu không còn trong danh sách, ứng dụng yêu cầu kiểm tra lại trước khi đồng bộ. Đổi nguồn thành công sẽ xóa các mục đã đánh dấu lưu.
+
 Web lưu lần đồng bộ gần nhất, nguồn đã chọn, hồ sơ, review, mục đã lưu và các ảnh đã tải theo tài khoản. Mở lại trên cùng trình duyệt sẽ kiểm tra phiên rồi tự đồng bộ. Khi giữ nguyên bộ nguồn, web đọc tin có ID mới hơn mốc từng nhóm và chỉ mở topic mới hoặc thay đổi. Web vẫn cần kiểm tra danh sách nhóm và topic. Các tin cũ bị sửa hoặc xóa có thể còn trong bản lưu. Chọn tên tài khoản → Quét lại toàn bộ để đọc lại theo giới hạn ban đầu. Đổi bộ nguồn sẽ thay thế bản lưu sau khi đồng bộ thành công.
 
 Mở hồ sơ để xem thư viện ảnh và video từ các bài đã đọc và các ảnh hồ sơ mà tài khoản có quyền xem. Chọn Làm mới để cập nhật danh sách ảnh đại diện. Video tải theo yêu cầu và không lưu lâu dài. Dữ liệu từng thiết bị độc lập và có thể mất nếu xóa dữ liệu trang hoặc trình duyệt dọn dung lượng.
@@ -19,7 +21,7 @@ Mở hồ sơ để xem thư viện ảnh và video từ các bài đã đọc v
 1. Cài Python 3.13. Chạy start.cmd trong thư mục mã nguồn rồi mở http://127.0.0.1:8765/.
 2. Bấm Đăng nhập Telegram. Lấy API ID và API Hash của chính bạn tại [API development tools](https://my.telegram.org). Hoặc đặt TELEGRAM_API_ID và TELEGRAM_API_HASH trong .env cùng thư mục server.py.
 3. Quét QR từ Telegram → Cài đặt → Thiết bị. Nếu đã bật xác minh hai bước, nhập mật khẩu trên máy.
-4. Sau đăng nhập, web tự đồng bộ Bảng Vàng Kiểm Định Check Var, nhóm review và ba nhóm Check Verify Hà Nội mà tài khoản có quyền xem. Hà Nội 2 được nhận diện theo tên. Thiếu nhóm phụ vẫn đồng bộ được. Bấm tên tài khoản để đổi nguồn và lưu lựa chọn riêng.
+4. Sau đăng nhập, chọn nhóm hồ sơ và các nguồn tùy chọn như hướng dẫn ở trên.
 5. Với cấu hình mặc định, phiên cục bộ nằm trong %LOCALAPPDATA%/TeleScope/telegram.session. Nếu tự nhập cấu hình khác, phiên chỉ tồn tại trong tiến trình. Bấm Đăng xuất khi muốn kết thúc phiên.
 
 Dùng trên máy riêng. Mọi người dùng trên cùng máy có thể mở trang cục bộ khi máy chủ chạy. Đóng tab không đăng xuất. Không công khai cổng 8765. Chỉ xử lý nội dung được phép sử dụng.

@@ -1,4 +1,5 @@
 import asyncio, base64, io, re, secrets
+from pathlib import Path
 from aiohttp import web
 import qrcode
 from qrcode.image.svg import SvgPathImage
@@ -11,6 +12,22 @@ client = task = None
 state = {'phase':'off'}
 groups, photos = {}, {}
 lock = asyncio.Lock()
+
+def defaults():
+    try:
+        lines = Path(__file__).with_name('.env').read_text(encoding='utf-8-sig').splitlines()
+    except FileNotFoundError:
+        return {}
+    values = {}
+    for line in lines:
+        key, _, value = line.partition('=')
+        values[key.strip()] = value.strip()
+    if values.get('TELEGRAM_API_ID') and values.get('TELEGRAM_API_HASH'):
+        return {'id':values['TELEGRAM_API_ID'], 'hash':values['TELEGRAM_API_HASH']}
+    return {}
+
+def public_state():
+    return web.json_response({**state, 'configured':bool(defaults())})
 
 def update(phase, **fields):
     state.clear()
@@ -100,13 +117,15 @@ async def api(request):
     action = request.match_info['action']
     data = await request.json()
     if action=='state':
-        return web.json_response(state)
+        return public_state()
     async with lock:
         try:
             if action=='logout':
                 await stop()
             elif action=='login' and state['phase'] in ('off','expired'):
-                if not re.fullmatch(r'\d{1,10}',data['id']) or not re.fullmatch(r'[a-fA-F0-9]{32}',data['hash']):
+                if data == {}:
+                    data = defaults()
+                if not re.fullmatch(r'\d{1,10}',data.get('id','')) or not re.fullmatch(r'[a-fA-F0-9]{32}',data.get('hash','')):
                     raise ValueError('Kiểm tra API ID và API Hash (32 ký tự).')
                 await stop()
                 client = TelegramClient(MemorySession(),int(data['id']),data['hash'],
@@ -136,7 +155,7 @@ async def api(request):
                     if not m:
                         raise web.HTTPNotFound()
                     return web.Response(body=await client.download_media(m,bytes,thumb=-1),content_type='image/jpeg')
-            return web.json_response(state)
+            return public_state()
         except web.HTTPException:
             raise
         except Exception as e:

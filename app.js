@@ -136,6 +136,10 @@ function login(s){
    try{const next=await api('state');if(dlg.open&&$('#out')&&(next.phase!==s.phase||next.image!==s.image))login(next)}
    catch(e){clearInterval(interval);fail(e)}
   },1800)
+ }else if(s.configured){
+  modal('<h2>Đăng nhập Telegram</h2><p>Đã có cấu hình Telegram trên máy này. Tạo mã QR rồi quét bằng điện thoại.</p><div class="actions"><button class="primary" id="qr">Tạo mã QR</button><button id="manual">Dùng API khác</button></div>')
+  bind('#qr',async()=>login(await api('login')))
+  bind('#manual',()=>login({...s,configured:false}))
  }else{
   modal('<h2>Đăng nhập Telegram</h2><p>'+(s.phase==='expired'?'Mã đã hết hạn. ':'')+'Lấy thông tin ứng dụng tại <a target="_blank" rel="noopener" href="https://my.telegram.org">my.telegram.org</a> → API development tools. Phiên chỉ nằm trong RAM của máy này.</p><label>API ID<input id="id" inputmode="numeric" autocomplete="off"></label><label>API Hash<input id="hash" type="password" autocomplete="off"></label><button class="primary" id="qr">Tạo mã QR</button>')
   bind('#qr',async()=>login(await api('login',{id:$('#id').value.trim(),hash:$('#hash').value.trim()})))

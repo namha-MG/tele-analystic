@@ -15,9 +15,19 @@ class TestLocal(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(denied.status, 403)
             headers.update({'X-Local':server.token,'Origin':'http://'+server.HOST})
             result = await client.post('/api/state', headers=headers, json={})
-            self.assertEqual(await result.json(), {'phase':'off'})
+            self.assertEqual(await result.json(), {'phase':'off','configured':bool(server.defaults())})
+            self.assertEqual((await client.get('/.env', headers=headers)).status,404)
             invalid = await client.post('/api/login', headers=headers, json={'id':'abc','hash':''})
             self.assertEqual(invalid.status, 400)
+            credentials = {'id':'12345','hash':'a'*32}
+            with patch.object(server,'defaults',return_value=credentials), patch.object(server,'TelegramClient') as factory, patch.object(server,'scan',new_callable=AsyncMock):
+                factory.return_value.connect = AsyncMock()
+                factory.return_value.is_user_authorized = AsyncMock(return_value=False)
+                factory.return_value.disconnect = AsyncMock()
+                login = await client.post('/api/login',headers=headers,json={})
+                self.assertEqual(await login.json(), {'phase':'starting','configured':True})
+                self.assertEqual(factory.call_args.args[1:],(12345,'a'*32))
+                await server.stop()
 
     async def test_groups_ready_before_selection(self):
         async def dialogs():

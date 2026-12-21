@@ -55,6 +55,14 @@ function restoreProfileData(people,oldPeople,keep){
   for(const post of old.posts)if(post.extra&&keep(post))addReference(p,post)
  }
 }
+function cleanCachedReviews(snapshot){
+ if(snapshot.reviewRules===2)return false
+ const keep=m=>isReview(m.text)
+ snapshot.reviews=(snapshot.reviews||[]).filter(keep)
+ for(const p of [...snapshot.items,...(snapshot.ordinary||[])])p.reviews=p.reviews.filter(keep)
+ snapshot.reviewRules=2
+ return true
+}
 function pruneExpired(snapshot){
  const keep=recentSources(snapshot)
  const history=snapshot.history.filter(keep)
@@ -110,10 +118,9 @@ async function collectDelta(payload,previous,readTopic,progress){
   }
   threads[topic.id]={head,rows}
  }
- const [board,review,c,d,e,...additional]=payload.sources
+ const [board,,c,d,e]=payload.sources
  const others=[c,d,e].filter(Boolean)
- const reviewGroups=[review,...additional].filter(Boolean)
- const candidates=history.filter(m=>reviewGroups.includes(m.groupId)||isReview(m.text))
+ const candidates=history.slice()
  const profiles=history.filter(m=>m.groupId===board&&!isReview(m.text))
  for(const topic of topics){
   const matched=topicRows(topic,threads[topic.id].rows)
@@ -130,6 +137,6 @@ async function collectDelta(payload,previous,readTopic,progress){
  const ordinary=regularProfiles(history,reviews,[...others.map(id=>({id})),...regular])
  restoreProfileData(items,previous?.items,keep)
  restoreProfileData(ordinary,previous?.ordinary,keep)
- return {history,threads,items,ordinary,regular,reviewLinks:payload.reviewLinks||[],reviews,reviewVersion:1,sources:payload.sources,count,skipped,failed,updated:Date.now()}
+ return {history,threads,items,ordinary,regular,reviewLinks:payload.reviewLinks||[],reviews,reviewVersion:1,reviewRules:2,sources:payload.sources,count,skipped,failed,updated:Date.now()}
 }
 if(typeof module!=='undefined')module.exports={combineRows,cursors,collectDelta,archive}

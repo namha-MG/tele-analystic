@@ -559,7 +559,8 @@ async function startDashboard(s){
   login({...s,warning:s.warning||warning},true,ids,stored)
   return
  }
- if(pruneExpired(stored))await archive.put(s.uid,'snapshot',stored).catch(()=>{})
+ const expired=pruneExpired(stored)
+ if(cleanCachedReviews(stored)||expired)await archive.put(s.uid,'snapshot',stored).catch(()=>{})
  snapshot=stored
  saved=new Set(stored.saved)
  if(!ids[0])tab=4

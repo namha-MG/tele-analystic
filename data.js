@@ -12,13 +12,27 @@ function hours(text){
  return m ? [1,3].map(i=>m[i].padStart(2,'0')+':'+(m[i+1]||'00')).join(' – '):''
 }
 function isReview(text){
- return /\b(?:review|rv|feedback|danh gia|trai nghiem|cam nhan|da gap|vua gap|di ve|thai do|hai long|that vong|dung anh|khac anh|cham diem|quay lai)\b|\b\d{1,2}\/10\s*(?:diem|$)/.test(fold(text||''))
+ // A username identifies the subject, not the intent of the message.
+ const t=fold(text||'').replace(/(?:https?:\/\/|t\.me\/)\S+|@[a-z0-9_]+/g,' ').replace(/\s+/g,' ').trim()
+ if(!t)return false
+ const welcome=/\b(?:chao mung|welcome|vua tham gia nhom|da tham gia cong dong|noi quy nhom|loi chao moi ngay)\b/
+ const advert=/\b(?:(?:em|e) (?:xin )?chao (?:cac )?(?:anh|a|bac)|(?:em|e) (?:nhan (?:combo|khach|lich|ship)|lam tai phong|co cac goi|uu tien nhan)|cac anh vui long|vui long dat truoc|nhan coc|lich trong|con slot|hen som gap|cam ket dung anh|bao dung anh|dam bao hai long|dat lich ngay|inbox dat lich|chuc .{0,80}trai nghiem)\b/
+ const tariff=/\b(?:cast\s*\d*|bang gia|gio lam viec|phu phi di chuyen|khung gio|goi dich vu|khong coc)\s*[:=\d-]/
+ const request=/\b(?:(?:xin|cho (?:minh|em|xin)|can|tim|hong) (?:xin |it |bai )?(?:review|rv|feedback|danh gia)|ai (?:da |tung )?(?:gap|di|thu|review|rv)|co (?:ai|bac nao|anh nao) .{0,40}(?:chua|khong)|(?:review|rv) .{0,35}(?:khong|chua|voi a)[.! ]*$)\b/
+ if(welcome.test(t)||advert.test(t)||tariff.test(t)||request.test(t)||t.endsWith('?'))return false
+ const label=/\b(?:review|rv|feedback|danh gia|cam nhan)\b/.test(t)
+ const encounter=/\b(?:(?:da|vua|moi|tung) (?:gap|di|thu|ve|trai nghiem)|gap thu|di ve|hom qua|lan dau gap|sau khi gap|duoc huu duyen|co dip gap)\b/.test(t)
+ const opinion=/\b(?:hai long|that vong|dung anh|khac anh|giong anh|khong giong anh|se quay lai|khong quay lai|dang tien|khong dang|an tuong nhat|rat ung|ung qua|lam chu dao|khong nhu quang cao)\b/.test(t)
+ const quality=/\b(?:dep|tot|xinh|te|kem|chan|on|ok|vui ve|nhiet tinh|than thien|chu dao|de thuong|thai do|sach se|chuyen nghiep)\b/.test(t)
+ const rating=/(?:^|\s)(?:10|[0-9](?:[.,]\d)?)\/10(?:\s*diem|$|[.!,:;])/.test(t)
+ const story=/\bnghe danh\b.*\b(?:co co hoi|huu duyen|moi gap)\b/.test(t)
+ return opinion||rating||story||(label&&(quality||encounter))||(encounter&&quality)
 }
 function collectReviews(candidates,history){
  const messages=new Map(history.map(m=>[m.groupId+':'+m.messageId,m]))
  const seen=new Set(),reviews=[]
  for(const m of candidates){
-  if(!m.text?.trim())continue
+  if(!isReview(m.text))continue
   const key=m.groupId+':'+m.messageId
   if(m.messageId&&seen.has(key))continue
   seen.add(key)
@@ -28,7 +42,7 @@ function collectReviews(candidates,history){
    if(parent)ids=handles(parent)
   }
   const owner=ids.length===1?ids[0]:!ids.length?m.owner:null
-  if(owner||isReview(m.text))reviews.push({...m,owner})
+  reviews.push({...m,owner})
  }
  return reviews.sort((a,b)=>b.date-a.date)
 }

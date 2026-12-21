@@ -86,3 +86,23 @@ assert.deepEqual(packages.posts.map(post=>post.rates),[[],[600000,1200000,300000
 assert.deepEqual(serviceDetails(packages).rows.map(row=>row.rates),[[600000],[1200000],[3000000]])
 assert.deepEqual(prices('Chỗ để xe cách nhà 30m'),[])
 console.log('Topic replies and package prices passed')
+
+const {isReview,collectReviews}=require('./data')
+const rejected=[
+ 'Em chào các anh ! E tên Hạ Hương. Em nhận combo Nuru - Ship Không Cọc. Cast: 1 triệu/60p. Trải nghiệm tuyệt vời @demo_user',
+ 'Chào mừng Thanh Đạt đến với đại gia đình! Rất vui khi bạn đã tham gia cộng đồng của chúng tôi. Chúc bạn có những trải nghiệm vui vẻ',
+ 'Lời chào mỗi ngày. Mở cửa 12h trưa - 12h đêm. Em làm tại phòng riêng không ship. Em có các gói 30p 60p. Chúc các tình yêu của em có 1 trải nghiệm tuyệt vời',
+ 'Chúc mọi người có trải nghiệm tốt', 'Xin review @demo_user', 'Ai đã gặp @demo_user chưa?', 'Review @demo_user', '@demo_user', 'Trải nghiệm', 'Chào anh @demo_user',
+ 'Em nhận khách hôm nay @demo_user, cam kết đúng ảnh'
+]
+const accepted=[
+ '@demo_user nghe danh thiên thần từ lâu mà giờ mới có cơ hội được hữu duyên với người đẹp. Mở cửa là đã đỡ ngay laptop rồi',
+ 'Nay bóc mù e mới mà ưng quá phải review ae ạ @demo_user. Ấn tượng nhất là e nhiệt tình, vui vẻ',
+ '@demo_user Nghe e mới xuống qua gặp thử ko ngờ OK thế. Rv qua cho ae',
+ 'Review @demo_user không hài lòng', 'Mình vừa gặp @demo_user, không hài lòng', 'Đúng ảnh', 'Mình chấm 8/10'
+]
+for(const text of rejected)assert.equal(isReview(text),false,text)
+for(const text of accepted)assert.equal(isReview(text),true,text)
+const messages=[...rejected,...accepted].map((text,i)=>({text,groupId:'review',messageId:i+1,date:i}))
+assert.equal(collectReviews(messages,messages).length,accepted.length)
+console.log('Review classification tests passed')

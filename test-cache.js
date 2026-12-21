@@ -39,7 +39,7 @@ async function mock(action,data){
   marks=data.marks
   return {topics:[{id:5,head,title:'Test'}],profiles:[],
    references:[{messageId:9,groupId:'3',date:Date.now()-10000,text:'@testdemo 600k',source:'Prices'}],
-   reviews:[{messageId:9,groupId:'2',date:2,text:'@testdemo review',source:'Review'}]}
+   reviews:[{messageId:9,groupId:'2',date:2,text:'@testdemo review rất hài lòng',source:'Review'}]}
  }
  if(action==='topic'){
   topics++
@@ -90,11 +90,18 @@ async function testDayWindow(){
  const msg=(groupId,date,text)=>({groupId,date,text,messageId:1,source:groupId})
  const payload={sources:['board','review','price','','','more'],regular:[{id:'ordinary'}],
   profiles:[msg('board',old,'@demo_user 600k')],
-  reviews:[msg('review',old,'Review @demo_user'),msg('more',old,'Review @demo_user')],
+  reviews:[msg('review',old,'Review @demo_user rất tốt'),msg('more',old,'Review @demo_user rất tốt')],
   references:[msg('price',now,'@demo_user 900k'),msg('ordinary',now,'@other_user 500k')]}
  const inWindow=w.recentSources(payload,now)
  assert.equal(inWindow(msg('price',now-86400000,'')),true)
  assert.equal(inWindow(msg('ordinary',now-86400001,'')),false)
+ const oldReview={text:'Lời chào mỗi ngày. Chúc các anh có trải nghiệm tuyệt vời'}
+ const genuine={text:'Review @demo_user rất tốt'}
+ const stored={reviews:[oldReview,genuine],items:[{reviews:[oldReview,genuine]}],ordinary:[{reviews:[oldReview]}]}
+ assert.equal(w.cleanCachedReviews(stored),true)
+ assert.deepEqual(stored.reviews,[genuine])
+ assert.deepEqual(stored.items[0].reviews,[genuine])
+ assert.equal(stored.ordinary[0].reviews.length,0)
  const snap=await w.collectDelta(payload,null)
  assert.equal(snap.items[0].price,900000)
  assert.equal(snap.ordinary.length,2)
@@ -223,9 +230,12 @@ async function run(){
   assert.deepEqual([...data.sources],['1','2','','','','3'])
   const outside={groupId:'3',messageId:1,date:6,text:'Review @other_user tốt',source:'Extra'}
   return {topics:[{id:10,head:3,title:'Demo'}],profiles:[],references:[],reviews:[
+   {groupId:'2',messageId:20,date:20,text:'@demo_user',source:'Old'},
+   {groupId:'2',messageId:21,date:21,text:'Em chào các anh, em tên Hạ. @demo_user chúc các anh trải nghiệm tuyệt vời',source:'Old'},
+   {groupId:'3',messageId:22,date:22,text:'Chào mừng bạn đến với đại gia đình! Chúc bạn trải nghiệm vui vẻ.',source:'Extra'},
    outside,outside,{groupId:'2',messageId:1,date:4,text:'Review @demo_user đẹp',source:'Old'},
    {groupId:'3',messageId:2,replyId:1,date:7,text:'Đúng ảnh',source:'Extra'},
-   {groupId:'3',messageId:3,date:8,text:'Review chưa rõ tài khoản',source:'Extra'}]}
+   {groupId:'3',messageId:3,date:8,text:'Review chưa rõ tài khoản, rất hài lòng',source:'Extra'}]}
  }
  feed.login({...session,uid:'888'},true)
  find('#a').value='1'
@@ -262,7 +272,7 @@ async function run(){
   assert.deepEqual([...data.sources],['','','','','','10','11'])
   assert.deepEqual([...data.regular],['12','13','14'])
   const entry=(groupId,messageId,text)=>({groupId,messageId,text,date:Date.now()-10000+messageId,source:'Test'})
-  return {profiles:[],reviews:[entry('10',1,'Review @demo_user'),entry('11',2,'@demo_user tốt')],references:[
+  return {profiles:[],reviews:[entry('10',1,'Review @demo_user rất tốt'),entry('11',2,'Vừa gặp @demo_user rất tốt')],references:[
    entry('12',1,'@demo_user 600k'),entry('13',2,'@demo_user 700k\nKV: Cầu Giấy'),
    entry('13',3,'@another_user 900k\nKhu vực: Quận 1'),
    entry('14',4,'@none_user 500k'),entry('12',5,'Review @demo_user hài lòng')]}

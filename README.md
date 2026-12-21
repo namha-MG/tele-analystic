@@ -19,7 +19,7 @@ Mở hồ sơ để xem thư viện ảnh và video từ các bài đã đọc v
 1. Cài Python 3.13. Chạy start.cmd trong thư mục mã nguồn rồi mở http://127.0.0.1:8765/.
 2. Bấm Đăng nhập Telegram. Lấy API ID và API Hash của chính bạn tại [API development tools](https://my.telegram.org). Hoặc đặt TELEGRAM_API_ID và TELEGRAM_API_HASH trong .env cùng thư mục server.py.
 3. Quét QR từ Telegram → Cài đặt → Thiết bị. Nếu đã bật xác minh hai bước, nhập mật khẩu trên máy.
-4. Chọn nhóm bảng vàng và nhóm review bạn có quyền đọc. Bấm Đồng bộ. Bấm Cập nhật để đọc lại khi cần.
+4. Sau đăng nhập, web tự đồng bộ Bảng Vàng Kiểm Định Check Var, nhóm review và ba nhóm Check Verify Hà Nội mà tài khoản có quyền xem. Hà Nội 2 được nhận diện theo tên. Thiếu nhóm phụ vẫn đồng bộ được. Bấm tên tài khoản để đổi nguồn và lưu lựa chọn riêng.
 5. Với cấu hình mặc định, phiên cục bộ nằm trong %LOCALAPPDATA%/TeleScope/telegram.session. Nếu tự nhập cấu hình khác, phiên chỉ tồn tại trong tiến trình. Bấm Đăng xuất khi muốn kết thúc phiên.
 
 Dùng trên máy riêng. Mọi người dùng trên cùng máy có thể mở trang cục bộ khi máy chủ chạy. Đóng tab không đăng xuất. Không công khai cổng 8765. Chỉ xử lý nội dung được phép sử dụng.

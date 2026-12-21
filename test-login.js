@@ -22,7 +22,7 @@ async function testDevice(mobile){
  assert.equal(screen.phase,mobile?'off':'qr')
  if(mobile){
   let called=false
-  vm.runInNewContext(code.slice(code.indexOf('function login(s)'),code.indexOf('let snapshot='))+';login(screen)',{
+  vm.runInNewContext(code.slice(code.indexOf('function login(s,'),code.indexOf('let snapshot='))+';login(screen)',{
     ...mock,screen,interval:null,clearInterval,phoneScreen:()=>{called=true},prefersPhone:()=>true,
     $:()=>null
   })

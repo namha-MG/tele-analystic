@@ -86,9 +86,28 @@ async function testSession(){
 }
 async function run(){
  await testSession()
+ const auto=page()
+ const targets=['-1004439953549','-1004483856453','-1003987791421','-1003910201265','-1005']
+ const groups=targets.map((id,i)=>[id,i===4?'✨ Check Verify Hà Nội 2':'Đã đổi tên'])
+ groups.unshift(['-10','Bảng Vàng Kiểm Định Check Verify'])
+ let called=[]
+ auto.api=async(action,data)=>{
+  assert.equal(action,'sync')
+  called.push([...data.sources])
+  return {profiles:[],reviews:[],references:[],topics:[]}
+ }
+ await auto.login({...session,uid:'777',choices:groups})
+ assert.deepEqual(called,[targets])
+ assert.equal(auto.document.querySelector('dialog').open,false)
+ await auto.login({...session,uid:'777',choices:groups})
+ assert.equal(called.length,1)
+ assert.deepEqual([...auto.document.querySelectorAll('dialog select')].map(s=>s.value),targets)
+ await auto.startDashboard({...session,uid:'778',choices:groups.slice(0,-1)})
+ assert.deepEqual(called[1],[...targets.slice(0,-1),''])
+ auto.close()
  const picker=page()
  const choices=[['-33','AE Check Verify'],['-1004483856453','Nhóm đổi tên']]
- picker.login({...session,choices})
+ picker.login({...session,choices},true)
  assert.equal(picker.document.querySelector('#b').value,'-1004483856453')
  assert.equal(picker.defaultReview([['-4483856453','Nhóm']]),'-4483856453')
  assert.equal(picker.defaultReview([choices[0]]),'')
@@ -96,7 +115,7 @@ async function run(){
  picker.close()
  const first=page()
  first.api=mock
- first.login(session)
+ first.login(session,true)
  await first.sync(ids)
  assert.equal(topics,1)
  await waitFor(()=>first.document.querySelector('.media-count').textContent.includes('1 video'))

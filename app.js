@@ -23,6 +23,8 @@ const demo=['Mai Anh','Hạ Vy','Ngọc Linh','Minh Thư','An Nhiên','Khánh Ly
 let list=demo,tab=0,saved=new Set(),sources=[],account,interval,images=new Map(),stamp=''
 const nav=[...document.querySelectorAll('nav button')]
 const token=$('meta[name=local]').content, local=location.host==='127.0.0.1:8765'&&token!=='LOCAL_TOKEN'
+const secret=local?null:new URLSearchParams(location.hash.slice(1)).get('key')
+if(secret)history.replaceState(null,'',location.pathname+location.search)
 const dlg=$('dialog'),panel=$('#panel')
 function modal(html){
  panel.innerHTML=html
@@ -104,6 +106,10 @@ function detail(p,r){
 $('#filters').oninput=render
 render()
 async function api(action,data={}){
+ if(!local){
+  const web=await import('./browser.bundle.js')
+  return web.api(action,data,secret)
+ }
  const res=await fetch('/api/'+action,{method:'POST',headers:{'X-Local':token,'Content-Type':'application/json'},body:JSON.stringify(data)})
  if(action==='photo'&&res.ok)return res.blob()
  const result=await res.json()
@@ -137,11 +143,11 @@ function login(s){
    catch(e){clearInterval(interval);fail(e)}
   },1800)
  }else if(s.configured){
-  modal('<h2>Đăng nhập Telegram</h2><p>Đã có cấu hình Telegram trên máy này. Tạo mã QR rồi quét bằng điện thoại.</p><div class="actions"><button class="primary" id="qr">Tạo mã QR</button><button id="manual">Dùng API khác</button></div>')
+  modal('<h2>Đăng nhập Telegram</h2><p>Đã có cấu hình Telegram. Tạo mã QR rồi quét bằng điện thoại.</p><div class="actions"><button class="primary" id="qr">Tạo mã QR</button><button id="manual">Dùng API khác</button></div>')
   bind('#qr',async()=>login(await api('login')))
   bind('#manual',()=>login({...s,configured:false}))
  }else{
-  modal('<h2>Đăng nhập Telegram</h2><p>'+(s.phase==='expired'?'Mã đã hết hạn. ':'')+'Lấy thông tin ứng dụng tại <a target="_blank" rel="noopener" href="https://my.telegram.org">my.telegram.org</a> → API development tools. Phiên chỉ nằm trong RAM của máy này.</p><label>API ID<input id="id" inputmode="numeric" autocomplete="off"></label><label>API Hash<input id="hash" type="password" autocomplete="off"></label><button class="primary" id="qr">Tạo mã QR</button>')
+  modal('<h2>Đăng nhập Telegram</h2><p>'+(s.phase==='expired'?'Mã đã hết hạn. ':'')+'Lấy thông tin ứng dụng tại <a target="_blank" rel="noopener" href="https://my.telegram.org">my.telegram.org</a> → API development tools. Phiên chỉ nằm trong bộ nhớ. Hãy đăng xuất trước khi đóng trang.</p><label>API ID<input id="id" inputmode="numeric" autocomplete="off"></label><label>API Hash<input id="hash" type="password" autocomplete="off"></label><button class="primary" id="qr">Tạo mã QR</button>')
   bind('#qr',async()=>login(await api('login',{id:$('#id').value.trim(),hash:$('#hash').value.trim()})))
  }
  if(s.warning)$('#error').textContent=s.warning
@@ -157,9 +163,7 @@ async function sync(ids){
  }catch(e){login(account);fail(e)}
 }
 $('#account').onclick=async()=>{
- if(!local)return modal('<h2>Telegram trên máy riêng</h2><p>GitHub Pages chỉ hiển thị dữ liệu mẫu. Chạy start.cmd trong thư mục dự án trên Windows, sau đó mở trang cục bộ để quét QR và xem dữ liệu riêng.</p><div class="actions"><a class="primary" href="http://127.0.0.1:8765/#login" target="_blank" rel="noopener">Mở trang cục bộ</a><a href="https://github.com/namha-MG/tele-analystic" target="_blank" rel="noopener">Mã nguồn</a></div>')
- try{login(await api('state'))}catch(e){modal('<h2>Máy chủ chưa sẵn sàng</h2>');fail(e)}
+
+ try{login(await api('state'))}catch(e){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}
 }
-if(local)api('state').then(s=>{if(s.phase!=='off'||location.hash==='#login')login(s)}).catch(()=>{})
-
-
+if(local||secret)api('state').then(s=>{if(secret||s.phase!=='off'||location.hash==='#login')login(s)}).catch(e=>{if(secret){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}})

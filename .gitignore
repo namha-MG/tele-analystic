@@ -2,3 +2,8 @@
 __pycache__/
 *.session*
 .env
+node_modules/
+site/
+TeleScope-private.txt
+browser.bundle.js
+mtcute.wasm

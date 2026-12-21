@@ -1,11 +1,17 @@
 # TeleScope
 
-[Web mẫu](https://namha-mg.github.io/tele-analystic/) · [GitHub Actions](https://github.com/namha-MG/tele-analystic/actions)
+[Mở TeleScope](https://namha-mg.github.io/tele-analystic/) · [GitHub Actions](https://github.com/namha-MG/tele-analystic/actions)
 
-## Chạy trên Windows
+## Dùng trực tiếp trên GitHub Pages
+
+Mở liên kết riêng từ TeleScope-private.txt trên máy tin cậy, bấm Tạo mã QR và quét trong Telegram → Cài đặt → Thiết bị. Không cần chạy Python. Liên kết có khóa mở cấu hình ứng dụng Telegram trong phần sau dấu #. Giữ kín như mật khẩu. Khóa được xóa khỏi thanh địa chỉ sau khi mở. Khi tải lại trang hãy mở lại liên kết riêng. Liên kết công khai cho phép nhập thông tin API riêng.
+
+Mỗi tab chạy một phiên Telegram trong bộ nhớ và kết nối tới Telegram bằng WebSocket. Đăng xuất trước khi đóng tab. Nếu quên, hãy kết thúc phiên trong Telegram → Thiết bị. Không chia sẻ QR hoặc liên kết riêng. Chỉ sử dụng khi tin cậy mã đang được triển khai. Không tải .env và TeleScope-private.txt lên GitHub.
+
+## Chạy máy chủ riêng trên Windows
 
 1. Cài Python 3.13. Chạy start.cmd trong thư mục mã nguồn rồi mở http://127.0.0.1:8765/.
-2. Bấm Đăng nhập Telegram. Lấy API ID và API Hash của chính bạn tại [API development tools](https://my.telegram.org). Chỉ nhập ở trang cục bộ.
+2. Bấm Đăng nhập Telegram. Lấy API ID và API Hash của chính bạn tại [API development tools](https://my.telegram.org). Hoặc đặt TELEGRAM_API_ID và TELEGRAM_API_HASH trong .env cùng thư mục server.py.
 3. Quét QR từ Telegram → Cài đặt → Thiết bị. Nếu đã bật xác minh hai bước, nhập mật khẩu trên máy.
 4. Chọn nhóm bảng vàng và nhóm review bạn có quyền đọc. Bấm Đồng bộ. Bấm Cập nhật để đọc lại khi cần.
 5. Đăng xuất từ nút tài khoản trước khi đóng máy chủ. Nếu máy chủ bị tắt đột ngột, kiểm tra và kết thúc phiên Tele Analytic Local trong Telegram → Thiết bị.
@@ -18,4 +24,4 @@ Dùng trên máy riêng. Mọi người dùng trên cùng máy có thể mở tr
 
 ## CI/CD
 
-Chọn GitHub Actions trong Settings → Pages. Push lên main sẽ kiểm tra JavaScript, bộ phân tích, import Python và xuất bản năm tệp giao diện với dữ liệu minh họa. Backend chạy riêng. Sau khi cập nhật mã cục bộ, khởi động lại start.cmd.
+Chọn GitHub Actions trong Settings → Pages. Push lên main sẽ kiểm tra JavaScript, bộ phân tích, máy chủ Python rồi build trang tĩnh bằng Node 24, pnpm install --frozen-lockfile --ignore-scripts và node build.mjs. Backend Python là tùy chọn. Sau khi cập nhật mã cục bộ, khởi động lại start.cmd.

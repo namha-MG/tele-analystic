@@ -1,4 +1,4 @@
-import {TelegramClient,MemoryStorage,WebCryptoProvider} from '@mtcute/web'
+import {TelegramClient,MemoryStorage,WebCryptoProvider,Long,Message,PeersIndex} from '@mtcute/web'
 import QR from 'qrcode'
 import encrypted from './config.lock.json'
 
@@ -53,12 +53,12 @@ async function signIn(tg,controller){
   if(!signal.aborted)state={phase:'expired',warning:'Không kết nối được Telegram. Kiểm tra mạng và thông tin API rồi thử lại.'}
  }
 }
-async function messages(id,limit,media,peer=peers.get(id)){
+async function messages(id,limit,media,peer=peers.get(id),items=null){
  const rows=[]
- for await(const m of client.iterHistory(peer,{limit})){
+ for await(const m of items||client.iterHistory(peer,{limit})){
   const photo=media&&m.media?.type==='photo'?id+'_'+m.id:''
   if(photo)media.set(photo,m.media)
-  if(photo||m.text)rows.push({text:m.text||'',source:m.chat.displayName,date:m.date.getTime(),album:m.groupedIdUnique||'',photo,
+  if(photo||m.text)rows.push({text:m.text||'',source:state.choices?.find(([key])=>id===key)?.[1]||m.chat.displayName,date:m.date.getTime(),album:m.groupedIdUnique||'',photo,
     links:m.entities.filter(e=>e.kind==='text_link').map(e=>e.params.url)})
  }
  return rows
@@ -103,17 +103,45 @@ export async function api(action,data,secret){
    const [pin]=await client.getMessages(group.inputPeer,[group.pinnedMsgId])
    if(pin?.text)rows.push({text:pin.text,date:pin.date.getTime(),source:group.displayName})
   }
-  return {about:group.bio||'',rows}
+  return {name:group.displayName,about:group.bio||'',rows}
+ }else if(action==='topic'){
+  const peer=peers.get(data.group)
+  const res=await client.call({_: 'messages.getReplies',peer,msgId:data.topic,
+   offsetId:data.offset||0,offsetDate:0,addOffset:0,limit:100,maxId:0,minId:0,hash:Long.ZERO})
+  const index=PeersIndex.from(res)
+  const items=res.messages.filter(m=>m._!=='messageEmpty').map(m=>new Message(m,index))
+  return {rows:await messages(data.group,100,photos,peer,items),next:items.at(-1)?.id||0}
+ }else if(action==='search'){
+  const peer=peers.get(data.group)
+  const items=await client.searchMessages({chatId:peer,query:'@'+data.username,limit:50})
+  return {rows:await messages(data.group,50,null,peer,items)}
  }else if(action==='sync'){
   const [a,b,...extra]=data.sources
   const selected=data.sources.filter(Boolean)
   if(!a||new Set(selected).size!==selected.length||selected.some(k=>!peers.has(k)))throw Error('Chọn bảng vàng và các nguồn khác nhau.')
   const next=new Map()
-  const profiles=await messages(a,500,next)
+  const board=await client.getFullChat(peers.get(a))
+  const topics=[],seen=new Set()
+  if(board.isForum){
+   let offset
+   do{
+    const page=await client.getForumTopics(board.inputPeer,{offset,limit:100})
+    const count=seen.size
+    for(const t of page){
+     if(seen.has(t.id))continue
+     seen.add(t.id)
+     topics.push({id:t.id,title:t.title,date:t.date.getTime()})
+    }
+    if(count===seen.size)break
+    offset=page.next
+   }while(offset)
+  }
+  const profiles=topics.length?[]:await messages(a,500,next)
   const reviews=b?await messages(b,1000):[]
-  for(const k of extra)if(k)profiles.push(...await messages(k,500,next))
+  const references=[]
+  for(const k of extra)if(k)references.push(...await messages(k,500,next))
   photos=next
-  return {profiles,reviews}
+  return {profiles,reviews,topics,references}
  }else if(action==='photo'){
   return new Blob([await client.downloadAsBuffer(photos.get(data.key))],{type:'image/jpeg'})
  }

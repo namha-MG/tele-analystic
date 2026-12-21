@@ -20,11 +20,11 @@ Dùng trên máy riêng. Mọi người dùng trên cùng máy có thể mở tr
 
 ## Giới hạn
 
-Đọc tối đa 500 tin mỗi nguồn hồ sơ (bảng vàng và ba nhóm Check Verify Hà Nội) và 1.000 tin nhóm review tùy chọn. Chọn nguồn theo tên trong danh sách nhóm đã tham gia. Mỗi bài hồ sơ cần một username dạng @ hoặc t.me. Hiển thị giá đầu tiên nhận diện được từ bài mới nhất có giá. Mở chi tiết để so sánh theo nguồn. Tin nhóm review khớp một hồ sơ được tính là review, có thể gồm cả trò chuyện. Giá trung bình bỏ qua hồ sơ thiếu giá. Kiểm tra bài gốc vì giá, giờ và tên được suy ra từ văn bản. Không tự tham gia nhóm.
+Nếu Bảng vàng là diễn đàn, duyệt danh sách topic và đọc từng topic từ mới đến cũ cho tới khi nhận diện được tài khoản. Nếu không có topic, đọc 500 tin Bảng vàng. Đối chiếu với 500 tin mỗi nhóm giá và 1.000 tin nhóm review tùy chọn. Các nhóm phụ không tạo hồ sơ mới. Chọn nguồn theo tên trong danh sách nhóm đã tham gia. Mỗi bài hồ sơ cần một username dạng @ hoặc t.me. Hiển thị giá đầu tiên nhận diện được từ bài mới nhất có giá. Mở chi tiết để so sánh theo nguồn. Tin nhóm review khớp một hồ sơ được tính là review, có thể gồm cả trò chuyện. Giá trung bình bỏ qua hồ sơ thiếu giá. Kiểm tra bài gốc vì giá, giờ và tên được suy ra từ văn bản. Không tự tham gia nhóm.
 
 ## Giá và lịch theo hồ sơ
 
-Trong chi tiết một hồ sơ, chọn Đọc bio. Chọn kênh cá nhân, liên kết trong bio hoặc nhóm lịch đã tham gia, rồi bấm Đọc bảng giá và lịch. Chỉ chọn nhóm riêng dành cho đúng hồ sơ đó. Web đọc mô tả, tin ghim và 100 tin mới nhất. Mở lại khi cần làm mới.
+Hồ sơ chưa có giá được tìm theo @username trong từng nhóm giá (tối đa 50 kết quả mỗi nhóm), sau đó tìm trong bio và các nhóm hoặc kênh liên kết nếu vẫn thiếu. Có thể dừng tra cứu hoặc dùng nút Tra giá theo @. Trong chi tiết một hồ sơ, chọn Đọc bio để làm mới. Chọn kênh cá nhân, liên kết trong bio hoặc nhóm lịch đã tham gia, rồi bấm Đọc bảng giá và lịch. Chỉ chọn nhóm riêng dành cho đúng hồ sơ đó. Web đọc mô tả, tin ghim và 100 tin mới nhất. Mở lại khi cần làm mới.
 
 Lịch hiển thị từ hôm nay theo giờ Việt Nam. Ví dụ "Ngày 22/12 còn trống 14h-16h" hoặc "Mai đã đặt 10:00-11:30". Lấy trạng thái mới nhất cho khoảng giờ trùng khớp. Không suy ra giờ trống từ khoảng thiếu tin. Tin không ghi ngày hoặc chỉ ghi một mốc giờ sẽ không tạo khung lịch. Giá và lịch có thể thay đổi, cần kiểm tra lại nguồn.
 

@@ -16,11 +16,34 @@ function hours(text){
  const m=fold(text).match(/\b([01]?\d|2[0-3])\s*(?:[h:](\d\d)?)?\s*(?:-|–|—|den|toi|~)\s*([01]?\d|2[0-4])(?:[h:](\d\d)?)?(?!\d)/)
  return m ? [1,3].map(i=>m[i].padStart(2,'0')+':'+(m[i+1]||'00')).join(' – '):''
 }
-function parse({profiles,reviews}){
+function topicRows(topic,rows){
+ const heading=handles({text:topic.title})
+ const mentions=rows.flatMap(m=>Array.from(m.text.matchAll(/(?:^|[^\w])@([a-z][a-z0-9_]{3,31})\b/gi),x=>x[1].toLowerCase()))
+ const candidates=[...new Set(mentions.length?mentions:rows.flatMap(handles))]
+ const id=heading.length===1?heading[0]:candidates.length===1?candidates[0]:null
+ if(!id)return []
+ const posts=rows.filter(m=>{
+  const ids=handles(m)
+  return !ids.length||ids.includes(id)
+ })
+ if(!posts.length)posts.push({text:topic.title,date:topic.date})
+ const photo=posts.find(m=>m.photo)?.photo
+ return posts.map(m=>({...m,owner:id,topic:topic.title,source:'Bảng vàng · '+topic.title,photo:m.photo||photo||''}))
+}
+function addReference(p,m){
+ const rates=prices(m.text)
+ if(!rates.length&&!hours(m.text))return
+ if(p.posts.some(x=>x.source===m.source&&x.text===m.text))return
+ p.posts.push({...m,rates})
+ p.price??=rates[0]
+ p.hours||=hours(m.text)
+ if(!p.photos.length&&m.photo)p.photos=[m.photo]
+}
+function parse({profiles,reviews,references=[]}){
  const map=new Map(),albums={}
  for(const m of profiles)if(m.album&&m.photo)(albums[(m.source||'')+m.album]??=[]).push(m.photo)
  for(const m of profiles.sort((a,b)=>b.date-a.date)){
-  let ids=handles(m)
+  let ids=m.owner?[m.owner]:handles(m)
   if(ids.length!==1)continue
   const rates=prices(m.text)
   const pictures=albums[(m.source||'')+m.album]||(m.photo?[m.photo]:[])
@@ -33,10 +56,14 @@ function parse({profiles,reviews}){
    if(!p.photos.length)p.photos=pictures
    continue
   }
-  let id=ids[0], name=m.text.match(/(?:tên|name|nickname)\s*[:\-]\s*([^\n|@]+)/i)?.[1]||m.text.trim().split(/[\n|@]/)[0]
+  let id=ids[0], name=m.topic||m.text.match(/(?:tên|name|nickname)\s*[:\-]\s*([^\n|@]+)/i)?.[1]||m.text.trim().split(/[\n|@]/)[0]
   name=name.replace(/^[^\p{L}]+/u,'').trim()
-  if(!name||name.length>36||/https?:|t\.me/i.test(name))name=id
+  if(!name||(!m.topic&&name.length>36)||/https?:|t\.me/i.test(name))name=id
   map.set(id,{id,name,date:m.date,price:rates[0],hours:hours(m.text),text:m.text,photos:pictures,posts:[entry],reviews:[]})
+ }
+ for(const m of references.sort((a,b)=>b.date-a.date)){
+  const ids=handles(m).filter(id=>map.has(id))
+  if(ids.length===1)addReference(map.get(ids[0]),m)
  }
  for(const m of reviews.sort((a,b)=>b.date-a.date)){
   const ids=handles(m).filter(id=>map.has(id))
@@ -44,7 +71,7 @@ function parse({profiles,reviews}){
  }
  return [...map.values()]
 }
-if(typeof module!=='undefined')module.exports={parse,price,hours,handles}
+if(typeof module!=='undefined')module.exports={parse,price,hours,handles,topicRows,addReference}
 
 function prices(text){
  const results=new Set()

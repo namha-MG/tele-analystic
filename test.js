@@ -30,3 +30,18 @@ assert.equal(merged.length,1)
 assert.equal(merged[0].price,900000)
 assert.equal(merged[0].posts.length,2)
 console.log('Multi-source and schedule tests passed')
+const {topicRows}=require('./data')
+const board=topicRows({title:'Hoa',date:10},[
+ {text:'',photo:'10',date:15},{text:'Liên hệ @hoa_test',date:11}
+])
+const [one]=parse({profiles:board,reviews:[],references:[
+ {text:'@hoa_test 700k',date:9,source:'Hà Nội'},
+ {text:'@unknown 900k',date:8,source:'Khác'}
+]})
+assert.equal(one.id,'hoa_test')
+assert.equal(one.name,'Hoa')
+assert.equal(one.price,700000)
+assert.deepEqual(one.photos,['10'])
+assert.deepEqual(topicRows({title:'Chung'},[{text:'@first_test @other_test'}]),[])
+assert.equal(parse({profiles:[],reviews:[],references:[{text:'@other_test 900k'}]}).length,0)
+console.log('Topic tests passed')

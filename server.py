@@ -96,9 +96,9 @@ async def stop():
     photos.clear()
     update('off')
 
-async def messages(key,limit,images):
+async def messages(key,limit,images,**filters):
     rows = []
-    async for m in client.iter_messages(groups[key],limit=limit):
+    async for m in client.iter_messages(groups[key],limit=limit,**filters):
         if not m.raw_text and not (images is not None and m.photo):
             continue
         photo = ''
@@ -107,8 +107,26 @@ async def messages(key,limit,images):
             images[photo] = m
         links = [getattr(e,'url','') for e in (m.entities or [])]
         rows.append(dict(text=m.raw_text or '', source=groups[key].title, date=int(m.date.timestamp()*1000),
-                         links=links, album=str(m.grouped_id or ''),photo=photo))
+                         messageId=m.id,links=links, album=str(m.grouped_id or ''),photo=photo))
     return rows
+
+async def forum_topics(entity):
+    topics = {}
+    if not getattr(entity,'forum',False):
+        return []
+    date,offset,topic_id = None,0,0
+    while True:
+        page = await client(functions.messages.GetForumTopicsRequest(entity,date,offset,topic_id,100))
+        fresh = [t for t in page.topics if isinstance(t,types.ForumTopic) and t.id not in topics]
+        if not fresh:
+            break
+        for t in fresh:
+            topics[t.id] = dict(id=t.id,title=t.title,date=int(t.date.timestamp()*1000))
+        last = fresh[-1]
+        offset,topic_id = last.top_message,last.id
+        date = last.date if page.order_by_create_date else next(
+            (m.date for m in page.messages if m.id==offset and getattr(m,'date',None)),last.date)
+    return list(topics.values())
 
 async def api(request):
     global client,task
@@ -181,21 +199,29 @@ async def api(request):
                         pin = await client.get_messages(entity,ids=full.pinned_msg_id)
                         if pin and pin.raw_text:
                             rows.append(dict(text=pin.raw_text,date=int(pin.date.timestamp()*1000),source=entity.title))
-                    return web.json_response(dict(about=full.about or '',rows=rows))
+                    return web.json_response(dict(name=entity.title,about=full.about or '',rows=rows))
+                elif action=='topic':
+                    rows = await messages(data['group'],100,photos,reply_to=int(data['topic']),offset_id=int(data.get('offset',0)))
+                    return web.json_response(dict(rows=rows,next=rows[-1]['messageId'] if rows else 0))
+                elif action=='search':
+                    rows = await messages(data['group'],50,None,search='@'+data['username'])
+                    return web.json_response(dict(rows=rows))
                 elif action=='sync':
                     a,b,*extra = data['sources']
                     selected = [k for k in (a,b,*extra) if k]
                     if not a or len(selected)>5 or len(set(selected))!=len(selected) or any(k not in groups for k in selected):
                         raise ValueError('Chọn bảng vàng và các nguồn khác nhau.')
                     images = {}
-                    profiles = await messages(a,500,images)
+                    topics = await forum_topics(groups[a])
+                    profiles = [] if topics else await messages(a,500,images)
+                    references = []
                     reviews = await messages(b,1000,None) if b else []
                     for key in extra:
                         if key:
-                            profiles.extend(await messages(key,500,images))
+                            references.extend(await messages(key,500,images))
                     photos.clear()
                     photos.update(images)
-                    return web.json_response(dict(profiles=profiles,reviews=reviews))
+                    return web.json_response(dict(profiles=profiles,reviews=reviews,topics=topics,references=references))
                 elif action=='photo':
                     m = photos.get(data['key'])
                     if not m:

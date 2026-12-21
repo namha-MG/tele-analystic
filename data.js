@@ -31,7 +31,7 @@ function topicRows(topic,rows){
 }
 function addReference(p,m){
  const rates=prices(m.text)
- if(!rates.length&&!hours(m.text))return
+ if(!rates.length&&!hours(m.text)&&!hasService(m.text))return
  if(p.posts.some(x=>x.source===m.source&&x.text===m.text))return
  p.posts.push({...m,rates})
  p.price??=rates[0]
@@ -131,4 +131,47 @@ function schedule(rows){
  }
  return [...slots.values()].sort((a,b)=>(a.day+a.range).localeCompare(b.day+b.range))
 }
-if(typeof module!=='undefined')Object.assign(module.exports,{prices,schedule})
+const services={massage:/\b(?:massage|mat[\s-]*xa|masa|mss)\b/,overnight:/\b(?:qua\s*dem|overnight|ngu dem)\b/}
+function hasService(text){
+ const t=fold(text)
+ return Object.values(services).some(re=>re.test(t))
+}
+function serviceState(line,re,rates){
+ const t=fold(line).replace(/\s+/g,' '),match=t.match(re)
+ if(!match||t.includes('?'))return
+ const before=t.slice(0,match.index).trim(),after=t.slice(match.index+match[0].length).replace(/^[\s:=-]+/,'')
+ const no='(?:khong|ko|k|kh|hong|no)'
+ if(new RegExp('\\b'+no+'(?: (?:co|nhan|lam|di|ho tro|phuc vu))*$').test(before)||new RegExp('^'+no+'(?: (?:co|nhan|lam|di))?[.! ]*$').test(after)||/❌$/.test(before)||/^❌/.test(after))return 'no'
+ if(rates.length||/\b(co|nhan|lam|di|phuc vu|ho tro)$/.test(before)||/^(co|ok|nhan|lien he|inbox|ib)\b/.test(after)||/✅$/.test(before)||/^✅/.test(after)||t.trim()===match[0])return 'yes'
+}
+function serviceDetails(p){
+ const posts=[...(p.posts||[])]
+ if(p.bioData?.bio)posts.push({text:p.bioData.bio,source:'Bio @'+p.id,date:p.bioData.updated})
+ if(p.result){
+  const source=p.result.name||'Nhóm riêng'
+  if(p.result.about)posts.push({source,text:p.result.about,date:p.result.updated})
+  for(const m of p.result.rows||[])posts.push({...m,source})
+ }
+ const state={massage:'unknown',overnight:'unknown'},latest={},rows=[],seen=new Set()
+ for(const m of posts.sort((a,b)=>(b.date||0)-(a.date||0))){
+  const parts=(m.text||'').split(/[\n;|•]+|,(?!\d)|\s*\/\s*(?=(?:có |không |ko )?(?:massage|qua đêm))|(?<=\d(?:k|tr|đ|₫))\s+(?=(?:có |không |ko )?(?:massage|qua đêm))|(?<=massage|qua đêm)\s+(?:và\s+)?(?=(?:có|không|ko)\s)/i)
+  for(const part of parts){
+   const line=part.trim()
+   if(!line)continue
+   const rates=prices(line)
+   for(const [key,re] of Object.entries(services)){
+    const value=serviceState(line,re,rates)
+    if(!value)continue
+    const date=m.date||0
+    if(latest[key]===undefined){latest[key]=date;state[key]=value}
+    else if(date===latest[key]&&value!==state[key])state[key]='unknown'
+   }
+   if(!rates.length||seen.has(line))continue
+   seen.add(line)
+   const label=rates.length===1?line.replace(/\s*[:=–-]?\s*\d+(?:[.,]\d+)*\s*(?:triệu|trieu|tr|k|nghìn|nghin|vnđ|vnd|đ|d|₫)\d{0,3}\s*$/i,'').trim():line
+   rows.push({line,label:label||'Chưa ghi dịch vụ',rates,source:m.source,date:m.date})
+  }
+ }
+ return {state,rows}
+}
+if(typeof module!=='undefined')Object.assign(module.exports,{prices,schedule,serviceDetails})

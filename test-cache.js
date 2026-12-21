@@ -86,6 +86,14 @@ async function testSession(){
 }
 async function run(){
  await testSession()
+ const view=page()
+ view.document.querySelector('#massage').value='yes'
+ view.document.querySelector('#overnight').value='no'
+ view.document.querySelector('#overnight').dispatchEvent(new view.Event('input',{bubbles:true}))
+ assert.equal(view.document.querySelectorAll('article').length,1)
+ view.document.querySelector('article').click()
+ assert.match(view.document.querySelector('.tariffs').textContent,/Massage 90 phút/)
+ view.close()
  const auto=page()
  const targets=['-1004439953549','-1004483856453','-1003987791421','-1003910201265','-1005']
  const groups=targets.map((id,i)=>[id,i===4?'✨ Check Verify Hà Nội 2':'Đã đổi tên'])

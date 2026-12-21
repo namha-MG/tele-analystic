@@ -18,6 +18,7 @@ const date=n=>new Date(n).toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit
 const now=Date.now()
 const demo=['Mai Anh','Hạ Vy','Ngọc Linh','Minh Thư','An Nhiên','Khánh Ly'].map((name,i)=>({
  name,id:fold(name).replace(' ','')+'_demo',sample:i,date:now-i*3600000,photos:[],
+ posts:[{source:'Minh họa',date:now-i*3600000,text:['Massage 60 phút 800k\nQua đêm 2tr','Không massage\nQua đêm 1tr5','Massage 90 phút 1tr2\nKhông qua đêm','Không massage\nKhông qua đêm','Massage 45 phút 450k','Gói 90 phút 900k'][i]}],
  price:[800,500,1200,700,450,900][i]*1000,hours:['10:00 – 23:00','09:00 – 22:00','14:00 – 02:00','17:00 – 23:00','08:00 – 19:00','18:00 – 01:00'][i],
  reviews:Array.from({length:[4,3,5,2,3,4][i]},(_,j)=>({date:now-(i+1)*840000-j*86400000,text:[
  'Đúng giờ, nói chuyện nhẹ nhàng và dễ gần.','Phản hồi tin nhắn nhanh, hẹn lịch rất tiện.','Ảnh giống bên ngoài, phong cách thanh lịch.','Vui vẻ, nhiệt tình, lịch buổi tối khá kín.','Rất thân thiện, nên nhắn trước khi đến.','Lịch thay đổi, nhớ xác nhận lại trước giờ hẹn.','Thông tin trên bảng đúng với trải nghiệm của mình.','Hẹn cuối tuần, chờ khoảng mười phút.','Trả lời hơi chậm nhưng trao đổi rõ ràng.','Gặp lần thứ hai, vẫn rất đúng giờ.'][i+j]}))
@@ -61,8 +62,25 @@ function pic(p){
  let i=p.sample
  return i==null?'<div class="pic" data-fallback="@'+esc(p.id)+'" data-photo="'+esc(p.photos[0]||p.accountMedia?.[0]?.key||'@'+p.id)+'">':'<div class="pic sample" style="background-position:'+i%3*50+'% '+(i<3?8:81)+'%">'
 }
+const serviceCache=new WeakMap()
+function getServices(p){
+ const old=serviceCache.get(p)
+ if(old&&old.count===p.posts?.length&&old.bio===p.bioData&&old.result===p.result)return old.details
+ const details=serviceDetails(p)
+ serviceCache.set(p,{count:p.posts?.length,bio:p.bioData,result:p.result,details})
+ return details
+}
+function serviceTable(p){
+ const {rows}=getServices(p)
+ return '<section class="tariffs"><h3>Bảng giá dịch vụ</h3>'+(rows.map(m=>'<div><span>'+esc(m.label)+'<small>'+esc(m.source||'Bài đăng')+(m.date?' · '+date(m.date):'')+'</small></span><b>'+m.rates.map(money).join('<br>')+'</b></div>').join('')||'<small>Chưa thấy giá trong văn bản đã đồng bộ.</small>')+'</section>'
+}
+function serviceTags(p){
+ const {state}=getServices(p)
+ const badge=(label,value)=>'<span class="'+value+'">'+label+' · '+({yes:'Có',no:'Không',unknown:'Chưa rõ'})[value]+'</span>'
+ return '<div class="service-tags">'+badge('Massage',state.massage)+badge('Qua đêm',state.overnight)+'</div>'
+}
 function info(p){
- return '<div class="line"><div class="meta">'+icon('price')+money(p.price)+'</div><div class="meta">'+icon('clock')+(p.hours||'Chưa rõ giờ')+'</div></div>'
+ return '<div class="line"><div class="meta">'+icon('price')+money(p.price)+'</div><div class="meta">'+icon('clock')+(p.hours||'Chưa rõ giờ')+'</div></div>'+serviceTags(p)
 }
 const observer=new IntersectionObserver(entries=>entries.forEach(async e=>{
  if(!e.isIntersecting)return
@@ -136,7 +154,8 @@ function render(){
  $('#stats').innerHTML=[['user','Hồ sơ',list.length],['chat','Review',list.reduce((a,p)=>a+p.reviews.length,0)],['price','Giá trung bình',money(avg)]].map(([k,s,n])=>'<div class="stat">'+icon(k)+'<div><small>'+s+'</small><b>'+n+'</b></div></div>').join('')
  nav.forEach((b,i)=>b.classList.toggle('active',i===tab))
  const q=fold($('#search input').value.trim()),k=$('#price').selectedIndex,t=$('#time').selectedIndex,s=$('#sort').selectedIndex
- let items=list.filter(p=>fold(p.name+' @'+p.id).includes(q)&&(!k||p.price&&[true,p.price<5e5,p.price>=5e5&&p.price<1e6,p.price>=1e6][k])&&inTime(p.hours,t)&&(tab!==2||saved.has(p.id)))
+ const massage=$('#massage').value,overnight=$('#overnight').value
+ let items=list.filter(p=>fold(p.name+' @'+p.id).includes(q)&&(!k||p.price&&[true,p.price<5e5,p.price>=5e5&&p.price<1e6,p.price>=1e6][k])&&inTime(p.hours,t)&&(tab!==2||saved.has(p.id))&&(!massage||getServices(p).state.massage===massage)&&(!overnight||getServices(p).state.overnight===overnight))
  let rows=items.flatMap(p=>tab===1?p.reviews.map(r=>({p,r})):[{p,r:p.reviews[0]}])
  rows.sort(({p:a,r:x},{p:b,r:y})=>s===3?b.reviews.length-a.reviews.length:s?(a.price&&b.price?(a.price-b.price)*(s===1?1:-1):Number(!!b.price)-Number(!!a.price)):tab===1?y.date-x.date:b.date-a.date)
  $('#summary').innerHTML='<div>'+['Danh sách hồ sơ','Review mới nhất','Hồ sơ đã lưu'][tab]+' <span>'+rows.length+'</span></div>'+(sample?'':'<button id="sync">'+icon('sync')+' Cập nhật</button>')
@@ -163,6 +182,7 @@ function render(){
 function detail(p,r){
  modal('<h2>'+esc(p.name)+'</h2>'+pic(p)+'</div>'+info(p)+'<p>'+(list===demo?'@'+p.id+' · Hồ sơ minh họa':'<a href="https://t.me/'+p.id+'" target="_blank" rel="noopener">@'+p.id+'</a>')+'</p>'+(p.text?'<details><summary>Bài gốc · '+date(p.date)+'</summary><p>'+esc(p.text)+'</p></details>':'')+'<h3>Review ('+p.reviews.length+')</h3>'+p.reviews.map(m=>'<div class="full"><small>'+date(m.date)+(r===m&&tab===1?' · Đang xem':'')+'</small><p>'+esc(m.text)+'</p></div>').join(''))
  loadPhotos()
+ panel.querySelector('.service-tags').insertAdjacentHTML('afterend',serviceTable(p))
  if(list!==demo){galleryPanel(p);sourcePanel(p)}
  if(tab===1)panel.querySelectorAll('.full')[p.reviews.indexOf(r)]?.scrollIntoView()
 }
@@ -512,12 +532,19 @@ function sourcePanel(p){
  }
  showBio()
  showSchedule()
- select.onchange=()=>{p.booking=select.value;p.result=null;box.querySelector('#slots').replaceChildren()}
+ function refreshServices(){
+  render()
+  if(!box.isConnected)return
+  panel.querySelector('.tariffs').outerHTML=serviceTable(p)
+  panel.querySelector('.service-tags').outerHTML=serviceTags(p)
+ }
+ select.onchange=()=>{p.booking=select.value;p.result=null;box.querySelector('#slots').replaceChildren();refreshServices()}
  bind('#bio',async()=>{
   $('#error').textContent=''
   p.bioData=await api('bio',{username:p.id})
   if(!p.bioData?.bio&&!('linked' in p.bioData))throw Error('Cần cập nhật máy chủ cục bộ hoặc mở bản Pages mới.')
-  showBio();await persist()
+  p.bioData.updated=Date.now()
+  showBio();refreshServices();await persist()
  })
  bind('#lookup',async()=>{
   $('#error').textContent=''
@@ -527,8 +554,8 @@ function sourcePanel(p){
   if(!result.rows)throw Error('Cần cập nhật máy chủ cục bộ hoặc mở bản Pages mới.')
   if(select.value!==group)return
   p.booking=group
-  p.result={...result,name}
-  showSchedule();await persist()
+  p.result={...result,name,updated:Date.now()}
+  showSchedule();refreshServices();await persist()
  })
 }
 async function enrich(p,ids,force=false){
@@ -552,7 +579,7 @@ async function enrich(p,ids,force=false){
    const source=result.name||'Kênh từ bio'
    const rows=[{text:result.about,date:now},...result.rows]
    const hasPrice=rows.some(m=>prices(m.text).length)
-   for(const m of rows)if(prices(m.text).length)addReference(p,{...m,source,extra:true})
+   for(const m of rows)if(prices(m.text).length||hasService(m.text))addReference(p,{...m,source,extra:true})
    if(!p.result||hasPrice){p.result=result;p.booking=group}
    if(hasPrice)break
   }catch(e){

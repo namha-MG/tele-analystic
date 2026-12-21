@@ -47,7 +47,7 @@ async function collectDelta(payload,previous,readTopic,progress){
  const threads={}
  let count=history.length-(previous?.history.length||0),skipped=0,failed=0,n=0
  for(const topic of topics){
-  progress(++n,topics.length)
+  progress(++n,topics.length,topic.title)
   const old=previous?.threads[topic.id]
   let rows=old?.rows||[]
   let head=old?.head||0
@@ -58,6 +58,7 @@ async function collectDelta(payload,previous,readTopic,progress){
     for(;;){
      const page=await readTopic(topic.id,offset,head)
      fresh.push(...page.rows.filter(m=>!head||m.messageId>head))
+     progress(n,topics.length,topic.title,fresh.length)
      if(!page.next||page.next===offset||page.next<=head)break
      offset=page.next
     }

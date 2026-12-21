@@ -141,6 +141,34 @@ async function run(){
  assert.equal(get('#a').value,'')
  assert.match(get('#error').textContent,/không còn/)
  auto.close()
+ const progress=page(),findProgress=q=>progress.document.querySelector(q)
+ progress.login({...session,uid:'990'},true)
+ progress.api=async()=>({profiles:[],reviews:[],references:[],topics:[]})
+ await progress.sync(ids)
+ let finish
+ progress.api=()=>new Promise(resolve=>{finish=resolve})
+ const pending=progress.sync(ids,true)
+ progress.reportGroup({group:'2',index:2,total:3,count:750})
+ findProgress('#configure').click()
+ assert.ok(findProgress('#go').disabled)
+ assert.ok(findProgress('#sync').disabled)
+ assert.match(findProgress('#panel .syncStatus').textContent,/2\/3.*Review.*750/)
+ assert.equal(findProgress('#panel progress').value,1)
+ assert.equal(findProgress('#panel .groupTable tbody').rows.length,3)
+ assert.match(findProgress('#panel .groupTable').textContent,/Đang đọc/)
+ findProgress('#regularLinks').value='@test_group'
+ finish({profiles:[],reviews:[],references:[],topics:[]})
+ await pending
+ assert.match(findProgress('#panel .syncStatus').textContent,/Đồng bộ xong lúc/)
+ assert.equal(findProgress('#regularLinks').value,'@test_group')
+ assert.equal(findProgress('#go').disabled,false)
+ assert.equal(findProgress('#sync').disabled,false)
+ assert.equal(findProgress('#panel progress'),null)
+ progress.api=async()=>{throw Error('Lỗi thử nghiệm')}
+ await progress.sync(ids,true)
+ assert.match(findProgress('#panel .syncStatus').textContent,/không thành công/)
+ assert.equal(findProgress('#go').disabled,false)
+ progress.close()
  const feed=page()
  const find=q=>feed.document.querySelector(q)
  let pages=0
@@ -228,6 +256,20 @@ async function run(){
  await query('#go').onclick({currentTarget:query('#go')})
  assert.equal(lookups,4)
  assert.equal(query('dialog').open,false,query('#error').textContent)
+ multi.api=async(action,data)=>{
+  if(action==='profileMedia')return []
+  assert.equal(action,'sync')
+  assert.equal(data.marks['12'],5)
+  assert.equal(data.marks['13'],undefined)
+  assert.equal(data.marks['10'],1)
+  return {profiles:[],references:[],reviews:[],topics:[]}
+ }
+ query('#configure').click()
+ query('#regularLinks').value='https://t.me/+west | Hà Đông'
+ await query('#go').onclick({currentTarget:query('#go')})
+ assert.equal(query('dialog').open,false,query('#error').textContent)
+ assert.equal(query('#summary span').textContent,'1')
+ assert.equal(multi.eval('ordinary[0].id'),'demo_user')
  multi.close()
  const first=page()
  first.api=mock

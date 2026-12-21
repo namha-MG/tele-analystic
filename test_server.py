@@ -66,8 +66,14 @@ class TestLocal(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result['reviews'], [{'groupId':'-2'},{'groupId':'-3'}])
             self.assertEqual(result['references'], [])
 
-            request.json.return_value = dict(sources=['','','','','','-1','-2'],regular=['-3'])
+            request.json.return_value = dict(sources=['','','','','','-1','-2'],regular=['-3'],syncId='test-progress')
             result = json.loads((await server.api(request)).text)
             self.assertEqual(result['profiles'], [])
             self.assertEqual(result['reviews'], [{'groupId':'-1'},{'groupId':'-2'}])
             self.assertEqual(result['references'], [{'groupId':'-3'}])
+
+            request.match_info['action'] = 'syncProgress'
+            status = json.loads((await server.api(request)).text)
+            self.assertEqual((status['index'],status['total'],status['group']), (3,3,'-3'))
+            request.json.return_value = {'syncId':'other'}
+            self.assertEqual(json.loads((await server.api(request)).text), {})

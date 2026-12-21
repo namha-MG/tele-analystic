@@ -1,4 +1,4 @@
-import asyncio, base64, io, re, secrets
+import asyncio, base64, io, re, secrets, time
 from pathlib import Path
 from aiohttp import web
 import qrcode
@@ -13,6 +13,7 @@ client = task = None
 state = {'phase':'off'}
 groups, photos = {}, {}
 lock = asyncio.Lock()
+sync_progress = {}
 session_file = Path(os.getenv('LOCALAPPDATA',Path.home()))/'TeleScope'/'telegram.session'
 avatars = {}
 
@@ -100,7 +101,7 @@ async def stop():
     avatars.clear()
     update('off')
 
-async def messages(key,limit,images,**filters):
+async def messages(key,limit,images,progress=None,**filters):
     rows = []
     async for m in client.iter_messages(groups[key],limit=limit,**filters):
         has_media = images is not None and (m.photo or m.video) and not getattr(m.media,'ttl_seconds',None)
@@ -113,6 +114,8 @@ async def messages(key,limit,images,**filters):
         links = [getattr(e,'url','') for e in (m.entities or [])]
         rows.append(dict(text=m.raw_text or '', source=groups[key].title, date=int(m.date.timestamp()*1000),
                          messageId=m.id,replyId=m.reply_to_msg_id,groupId=key,video=bool(photo and m.video),links=links, album=str(m.grouped_id or ''),photo=photo))
+        if progress is not None:
+            progress['count'] = len(rows)
     return rows
 
 async def forum_topics(entity):
@@ -127,6 +130,7 @@ async def forum_topics(entity):
             break
         for t in fresh:
             topics[t.id] = dict(id=t.id,title=t.title,date=int(t.date.timestamp()*1000),head=t.top_message)
+        sync_progress['topics'] = len(topics)
         last = fresh[-1]
         offset,topic_id = last.top_message,last.id
         date = last.date if page.order_by_create_date else next(
@@ -200,6 +204,8 @@ async def api(request):
         raise web.HTTPForbidden()
     action = request.match_info['action']
     data = await request.json()
+    if action=='syncProgress':
+        return web.json_response(sync_progress if data.get('syncId')==sync_progress.get('syncId') else {})
     if action=='state':
         return public_state()
     async with lock:
@@ -293,10 +299,23 @@ async def api(request):
                     if (not a and not regular) or len(set(selected))!=len(selected) or any(k not in groups for k in selected):
                         raise ValueError('Kiểm tra quyền truy cập và chọn các nguồn khác nhau.')
                     images = {}
+                    stats = {}
+                    started = time.monotonic()
+                    def report(key):
+                        sync_progress.clear()
+                        sync_progress.update(syncId=data.get('syncId'),stats=stats,group=key,index=selected.index(key)+1,total=len(selected),count=0)
+                    if a:
+                        report(a)
                     topics = await forum_topics(groups[a]) if a else []
+                    if topics:
+                        stats[a] = dict(count=0,elapsed=round((time.monotonic()-started)*1000))
                     async def history(key,limit,media):
+                        begin = started if key==a else time.monotonic()
+                        report(key)
                         mark=int(data.get('marks',{}).get(key,0))
-                        return await messages(key,None if mark else limit,media,min_id=mark)
+                        rows = await messages(key,None if mark else limit,media,progress=sync_progress,min_id=mark)
+                        stats[key] = dict(count=len(rows),elapsed=round((time.monotonic()-begin)*1000))
+                        return rows
                     profiles = [] if not a or topics else await history(a,None,images)
                     references = []
                     reviews = []
@@ -308,7 +327,7 @@ async def api(request):
                             references.extend(await history(key,None,images))
                     photos.clear()
                     photos.update(images)
-                    return web.json_response(dict(profiles=profiles,reviews=reviews,topics=topics,references=references))
+                    return web.json_response(dict(profiles=profiles,reviews=reviews,topics=topics,references=references,stats=stats))
                 elif action=='profileMedia':
                     return web.json_response(await profile_media(data['username']))
                 elif action=='photo':

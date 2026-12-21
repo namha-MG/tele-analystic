@@ -18,6 +18,8 @@ Tab **Tổng hợp đào** gom hồ sơ từ các nhóm giá và nhóm thường
 
 Tab **Review đào** gom bài theo @username, kể cả người chưa có hồ sơ Bảng vàng. Có thể lọc theo nhóm và tìm trong nội dung. Ứng dụng đối chiếu tên tài khoản trong bài, tin được trả lời hoặc chủ topic. Bài có dấu hiệu review nhưng không rõ người được đưa vào mục riêng. Việc nhận diện dựa vào từ khóa nên có thể lẫn trò chuyện hoặc bỏ sót bài.
 
+Mở **Tiến trình từng nhóm** trên trang chính hoặc trong **Cấu hình nhóm** để xem nhóm đang đọc, số tin và thời gian của từng nhóm trong lần chạy hiện tại. Lần cập nhật chỉ đếm tin mới. Đóng cửa sổ đồng bộ vẫn tiếp tục chạy nếu giữ trang mở. Nút lưu được bật lại khi hoàn tất. Khi bỏ bớt nhóm, ứng dụng giữ mốc đọc của các nhóm còn lại nếu Bảng vàng không đổi. Chọn **Quét lại toàn bộ** khi cần đọc lại lịch sử.
+
 Web lưu lần đồng bộ gần nhất, nguồn đã chọn, hồ sơ, review, mục đã lưu và các ảnh đã tải theo tài khoản. Mở lại trên cùng trình duyệt sẽ kiểm tra phiên rồi tự đồng bộ. Khi giữ nguyên bộ nguồn, web đọc tin có ID mới hơn mốc từng nhóm và chỉ mở topic mới hoặc thay đổi. Web vẫn cần kiểm tra danh sách nhóm và topic. Các tin cũ bị sửa hoặc xóa có thể còn trong bản lưu. Chọn tên tài khoản → Quét lại toàn bộ để đọc lại theo giới hạn ban đầu. Đổi bộ nguồn sẽ thay thế bản lưu sau khi đồng bộ thành công.
 
 Mở hồ sơ để xem thư viện ảnh và video từ các bài đã đọc và các ảnh hồ sơ mà tài khoản có quyền xem. Chọn Làm mới để cập nhật danh sách ảnh đại diện. Video tải theo yêu cầu và không lưu lâu dài. Dữ liệu từng thiết bị độc lập và có thể mất nếu xóa dữ liệu trang hoặc trình duyệt dọn dung lượng.

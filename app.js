@@ -23,6 +23,7 @@ const demo=['Mai Anh','Hạ Vy','Ngọc Linh','Minh Thư','An Nhiên','Khánh Ly
  reviews:Array.from({length:[4,3,5,2,3,4][i]},(_,j)=>({date:now-(i+1)*840000-j*86400000,text:[
  'Đúng giờ, nói chuyện nhẹ nhàng và dễ gần.','Phản hồi tin nhắn nhanh, hẹn lịch rất tiện.','Ảnh giống bên ngoài, phong cách thanh lịch.','Vui vẻ, nhiệt tình, lịch buổi tối khá kín.','Rất thân thiện, nên nhắn trước khi đến.','Lịch thay đổi, nhớ xác nhận lại trước giờ hẹn.','Thông tin trên bảng đúng với trải nghiệm của mình.','Hẹn cuối tuần, chờ khoảng mười phút.','Trả lời hơi chậm nhưng trao đổi rõ ràng.','Gặp lần thứ hai, vẫn rất đúng giờ.'][i+j]}))
 }))
+let syncState=null,syncing=false
 let list=demo,ordinary=[],tab=0,saved=new Set(),sources=[],account,interval,images=new Map(),stamp=''
 const nav=[...document.querySelectorAll('nav button')]
 const token=$('meta[name=local]').content, local=location.host==='127.0.0.1:8765'&&token!=='LOCAL_TOKEN'
@@ -239,6 +240,7 @@ function render(){
   $('#configure').onclick=()=>login(account,true)
  }
  if($('#sync'))$('#sync').onclick=()=>sync(sources)
+ paintSync()
  $('#filters').classList.toggle('reviewFilters',tab===3)
  $('#reviewSource').hidden=tab!==3
  $('#grid').classList.toggle('reviewFeed',tab===3)
@@ -250,6 +252,7 @@ function render(){
  }
  if(!sample&&account?.topicSupport){
   $('#summary').insertAdjacentHTML('beforeend','<button id="enrich">Tra giá theo @</button>')
+  $('#enrich').disabled=syncing
   $('#enrich').onclick=()=>enrichAll(people,sources)
  }
  observer.disconnect()
@@ -337,8 +340,8 @@ async function api(action,data={}){
 }
 async function requestTelegram(action,data){
  if(!local){
-  const web=await import('./browser.bundle.js?v=areas1')
-  return web.api(action,data,secret)
+  const web=await import('./browser.bundle.js?v=progress1')
+  return web.api(action,data,secret,action==='sync'?reportGroup:undefined)
  }
  const res=await fetch('/api/'+action,{method:'POST',headers:{'X-Local':token,'Content-Type':'application/json'},body:JSON.stringify(data)})
  if(action==='photo'&&res.ok)return res.blob()
@@ -446,7 +449,7 @@ function login(s,settings=false,selected,config,draft){
    '<div class="actions"><select id="regularChoice" aria-label="Chọn nhóm thường"><option value="">Chọn nhóm đã tham gia</option>'+groupOptions+'</select><button id="addRegular">Thêm nhóm</button></div>'+
    '<label>Nhóm thường · mỗi dòng một link<textarea id="regularLinks" rows="4" placeholder="https://t.me/… | Cầu Giấy"></textarea></label>'+
    '<small>Có thể thêm | Khu vực sau link nếu bài không ghi địa điểm. Xóa dòng để bỏ nhóm. Link lưu riêng trên trình duyệt theo tài khoản. Chỉ đọc nhóm đã tham gia.</small>'+
-   '<div class="actions"><button class="primary" id="go">Lưu và đồng bộ</button><button id="groups">Tải lại nhóm</button><button id="out">Đăng xuất</button></div>')
+   '<div class="syncStatus" role="status" hidden></div><div class="actions" id="syncActions"><button class="primary" id="go">Lưu và đồng bộ</button><button id="groups">Tải lại nhóm</button><button id="out">Đăng xuất</button></div>')
   $('#reviewInvite').value=draft?.review??[groupLines(savedLinks),reviewInvite].filter(Boolean).join('\n')
   $('#regularLinks').value=draft?.regular??groupLines(config?.regular)
   $('#addRegular').onclick=()=>{
@@ -459,7 +462,8 @@ function login(s,settings=false,selected,config,draft){
   }
   const values=()=>Array.from(panel.querySelectorAll('#baseGroups select'),el=>el.value)
   bind('#go',async()=>{
-   if(syncing)throw Error('Đang đồng bộ. Hãy thử lại khi hoàn tất.')
+   if(syncing)return
+   $('#error').textContent=''
    const ids=values(),field=$('#reviewInvite')
    const regularText=$('#regularLinks').value
    const reviewLinks=await resolveGroups(field.value,savedLinks)
@@ -506,10 +510,12 @@ function login(s,settings=false,selected,config,draft){
  if(s.warning)$('#error').textContent=s.warning
  if(s.phase==='ready'&&snapshot){
   const button=document.createElement('button')
+  button.id='fullSync'
   button.textContent='Quét lại toàn bộ'
   button.onclick=()=>sync(sources,false,true)
-  panel.querySelector('.actions').append(button)
+  $('#syncActions').append(button)
  }
+ if(s.phase==='ready')paintSync()
  if($('#out'))bind('#out',async()=>{
   loggingOut=true
   enrichAll.batch=Symbol()
@@ -521,14 +527,15 @@ function login(s,settings=false,selected,config,draft){
   }catch(e){loggingOut=false;throw e}
  })
 }
-let snapshot=null,syncing=false,loggingOut=false
+let snapshot=null,loggingOut=false
 const notice=text=>{$('#subtitle').textContent=text}
 async function persist(){
  if(!snapshot||!account?.uid||loggingOut)return
  try{
   snapshot.saved=[...saved]
   await archive.put(account.uid,'snapshot',snapshot)
- }catch{notice('Không lưu được dữ liệu. Kiểm tra dung lượng trình duyệt.')}
+  return true
+ }catch{notice('Không lưu được dữ liệu. Kiểm tra dung lượng trình duyệt.');return false}
 }
 async function restoreDashboard(){
  try{
@@ -566,6 +573,109 @@ async function startDashboard(s){
  notice('Đã mở dữ liệu đã lưu · Đang kiểm tra tin mới…')
  await sync(ids,true)
 }
+function duration(ms){
+ const seconds=Math.floor(ms/1000)
+ return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+}
+function finishGroups(stats={}){
+ for(const [id,values] of Object.entries(stats)){
+  const row=syncState.groups.get(id)
+  if(row)Object.assign(row,values,{status:'Đã xong',started:null})
+ }
+}
+function groupTable(box){
+ const rows=[...syncState.groups.values()]
+ const done=rows.filter(row=>row.status==='Đã xong').length
+ const summary='Tiến trình từng nhóm · '+done+'/'+rows.length+' xong'
+ let details=box.querySelector('details')
+ if(!details){
+  details=document.createElement('details')
+  details.innerHTML='<summary></summary><div><table class="groupTable"><thead><tr><th>Nhóm</th><th>Trạng thái</th><th>Số tin</th><th>Thời gian</th></tr></thead><tbody></tbody></table></div>'
+  details.open=box.closest('#panel')!=null&&!$('#go')
+  box.append(details)
+ }
+ details.querySelector('summary').textContent=summary
+ details.querySelector('tbody').innerHTML=rows.map((row,i)=>
+  '<tr'+(row.started?' class="reading"':'')+'><td>'+esc(row.name)+'</td><td>'+row.status+'</td><td>'+ (row.count==null?'—':row.count.toLocaleString('vi-VN'))+'</td><td data-row="'+i+'"></td></tr>').join('')
+}
+function paintSync(){
+ for(const button of document.querySelectorAll('#go,#sync,#fullSync,#enrich')){
+  button.disabled=syncing
+  if(button.id==='go')button.textContent=syncing?'Đang đồng bộ…':'Lưu và đồng bộ'
+ }
+ if(!syncState)return
+ const {title,detail,done,total,kind}=syncState
+ for(const box of document.querySelectorAll('.syncStatus')){
+  box.hidden=false
+  box.dataset.kind=kind
+  if(!box.querySelector('strong'))box.innerHTML='<div><strong></strong><time aria-live="off"></time></div><small></small><progress></progress>'
+  box.querySelector('strong').textContent=title
+  box.querySelector('small').textContent=detail
+  if(kind==='busy'){
+   const bar=box.querySelector('progress')||document.createElement('progress')
+   bar.setAttribute('aria-label',title)
+   if(total&&done){bar.max=total;bar.value=done}
+   else bar.removeAttribute('value')
+   if(!bar.parentNode)box.querySelector('small').after(bar)
+  }else box.querySelector('progress')?.remove()
+  groupTable(box)
+ }
+ paintElapsed()
+}
+function paintElapsed(){
+ const now=syncState.end||Date.now()
+ const rows=[...syncState.groups.values()]
+ for(const el of document.querySelectorAll('.syncStatus time')){
+  el.textContent='Đã chạy '+duration(now-syncState.start)
+ }
+ for(const el of document.querySelectorAll('.groupTable [data-row]')){
+  const row=rows[el.dataset.row]
+  el.textContent=row.started||row.elapsed!=null?duration((row.elapsed||0)+(row.started?now-row.started:0)):'—'
+ }
+}
+function syncStep(title,detail='',done=0,total=0,kind='busy'){
+ Object.assign(syncState,{title,detail,done,total,kind})
+ if(kind!=='busy'){
+  syncState.end=Date.now()
+  for(const row of syncState.groups.values()){
+   if(row.started)row.status='Gián đoạn'
+   if(row.status==='Đang chờ')row.status='Chưa đọc'
+  }
+ }
+ paintSync()
+}
+function reportGroup({group,index,total,count,topics,stats}){
+ if(!syncing||!group)return
+ finishGroups(stats)
+ const row=syncState.groups.get(group)
+ if(!row)return
+ const name=row.name
+ if(stats?.[group]){
+  syncStep('Đã đọc nhóm '+index+'/'+total,name+' · '+stats[group].count.toLocaleString('vi-VN')+' tin',index,total)
+  return
+ }else{
+  row.started??=Date.now()
+  row.status='Đang đọc'
+  row.count=count||0
+ }
+ const label=topics!=null?topics+' chủ đề':(count||0).toLocaleString('vi-VN')+' tin đã đọc'
+ syncStep('Đang đọc nhóm '+index+'/'+total,name+' · '+label,index-1,total)
+}
+async function readSources(data){
+ if(!local)return api('sync',data)
+ const syncId=String(Date.now())+'-'+Math.random()
+ let active=true,pending=false
+ const poll=setInterval(async()=>{
+  if(pending)return
+  pending=true
+  try{
+   const state=await requestTelegram('syncProgress',{syncId})
+   if(active&&state.syncId===syncId)reportGroup(state)
+  }catch{}finally{pending=false}
+ },1000)
+ try{return await api('sync',{...data,syncId})}
+ finally{active=false;clearInterval(poll)}
+}
 async function sync(ids,background=false,full=false,config=snapshot){
  const regular=config?.regular||[],reviewLinks=config?.reviewLinks||[]
  const regularIds=regular.map(g=>g.id)
@@ -575,22 +685,56 @@ async function sync(ids,background=false,full=false,config=snapshot){
  syncing=true
  enrichAll.batch=Symbol()
  const addedReview=ids[5]&&ids[5]!==sources[5]
- const previous=!full&&sameRegular&&snapshot?.reviewVersion===1&&ids.join()===sources.join()?snapshot:null
- if(!background)modal('<h2>Đang đồng bộ…</h2><p>Đang đọc các nguồn Telegram đã chọn.</p>')
- const note=background?null:panel.querySelector('p')
- const cancelled=()=>loggingOut||(!background&&(!dlg.open||!note.isConnected))
+ let previous=!full&&snapshot?.reviewVersion===1&&ids[0]===sources[0]?snapshot:null
+ if(previous&&(!sameRegular||ids.join()!==sources.join())){
+  // Keep cursors only for groups that still have the same role.
+  const roleMap=(keys,groups)=>new Map([
+   [keys[0],'board'],[keys[1],'review'],...keys.slice(5).map(id=>[id,'review']),
+   ...keys.slice(2,5).map(id=>[id,'price']),...groups.map(id=>[id,'regular'])
+  ])
+  const oldRoles=roleMap(sources,(snapshot.regular||[]).map(g=>g.id))
+  const roles=roleMap(ids,regularIds)
+  const history=snapshot.history.filter(m=>roles.has(m.groupId)&&roles.get(m.groupId)===oldRoles.get(m.groupId))
+  previous={history,threads:snapshot.threads,items:[],ordinary:[]}
+ }
+ if(!background)modal('<h2>Đồng bộ Telegram</h2><div class="syncStatus" role="status"></div><p>Có thể đóng cửa sổ này. Giữ trang mở để tiếp tục đồng bộ.</p>')
+ const syncPanel=background?null:panel.querySelector('.syncStatus')
+ const names=new Map(account.choices)
+ const [board,review,c,d,e,...extras]=ids
+ const order=[board,review,...extras,c,d,e,...regularIds].filter(Boolean)
+ syncState={start:Date.now(),groups:new Map(order.map(id=>[id,{name:names.get(id)||id,status:'Đang chờ'}]))}
+ syncStep('Đang kết nối Telegram','Chuẩn bị đọc '+[...ids,...regularIds].filter(Boolean).length+' nhóm')
+ const timer=setInterval(paintElapsed,1000)
+ const cancelled=()=>loggingOut
  try{
-  const payload=await api('sync',{sources:ids,regular:regularIds,marks:cursors(previous)})
+  const payload=await readSources({sources:ids,regular:regularIds,marks:cursors(previous)})
+  if(cancelled())return
   if(!payload.profiles||!account.uid)throw Error('Hãy mở bản mới trên Pages hoặc khởi động lại máy chủ cục bộ.')
+  finishGroups(payload.stats)
+  for(const row of syncState.groups.values()){
+   if(row.status!=='Đã xong')Object.assign(row,{status:'Đã xong',started:null})
+  }
+  const boardRow=syncState.groups.get(board)
+  if(boardRow&&payload.topics?.length)Object.assign(boardRow,{started:Date.now(),status:'Đọc chủ đề'})
+  let lastTopic=0,topicCount=0
   Object.assign(payload,{sources:ids,regular,reviewLinks})
+  syncStep('Đang tổng hợp hồ sơ và review',payload.topics?.length?'Chuẩn bị kiểm tra '+payload.topics.length+' chủ đề':'Đã đọc xong các nhóm')
   const result=await collectDelta(payload,previous,async(topic,offset,minId)=>{
    if(cancelled())throw new DOMException('Đã hủy','AbortError')
    return api('topic',{group:ids[0],topic,offset,minId})
-  },(n,total)=>{
+  },(n,total,title,count)=>{
    if(cancelled())throw new DOMException('Đã hủy','AbortError')
-   if(note)note.textContent='Đang kiểm tra topic '+n+' / '+total
+   if(lastTopic!==n){topicCount=boardRow.count||0;lastTopic=n}
+   boardRow.count=topicCount+(count||0)
+   syncStep('Đang kiểm tra chủ đề '+n+'/'+total,title+(count?' · '+count+' tin mới':''),n-1,total)
   })
   if(cancelled())return
+  if(boardRow?.started){
+   boardRow.elapsed=(boardRow.elapsed||0)+Date.now()-boardRow.started
+   boardRow.started=null
+   boardRow.status=result.failed?'Thiếu dữ liệu':'Đã xong'
+  }
+  syncStep('Đang lưu dữ liệu',result.count.toLocaleString('vi-VN')+' tin mới')
   if(ids[0]!==sources[0]){saved.clear();clearPhotos()}
   account.topicSupport=true
   snapshot=result
@@ -598,21 +742,28 @@ async function sync(ids,background=false,full=false,config=snapshot){
   ordinary=result.ordinary
   list=result.items
   stamp=date(result.updated)
-  if(!background){
+  const stored=await persist()
+  if(cancelled())return
+  if(!background&&syncPanel.isConnected&&dlg.open){
    if(!ids[0]||(!sameRegular&&regular.length))tab=4
    else if(addedReview)tab=3
    reset()
    dlg.close()
   }else render()
   notice((previous?result.count+' tin mới':list.length+' hồ sơ Bảng vàng · '+ordinary.length+' hồ sơ nhóm thường')+' · '+result.skipped+' topic chưa rõ tài khoản'+(result.failed?' · '+result.failed+' topic lỗi, sẽ thử lại':''))
-  await persist()
+  const completed=new Date().toLocaleTimeString('vi-VN')
+  const summary=result.count.toLocaleString('vi-VN')+' tin mới · '+result.reviews.length+' review'
+  if(!stored)syncStep('Không lưu được dữ liệu','Kiểm tra dung lượng trình duyệt và thử lại.',0,0,'error')
+  else if(result.failed)syncStep('Đồng bộ chưa đầy đủ',result.failed+' chủ đề lỗi · Bấm Cập nhật để thử lại.',0,0,'error')
+  else syncStep('Đồng bộ xong lúc '+completed,summary,0,0,'success')
   const missing=list.filter(p=>!p.price&&!p.lookedUp&&!previous?.items.some(old=>old.id===p.id))
   if(missing.length&&!loggingOut)enrichAll(missing,ids)
  }catch(e){
   if(cancelled())return
+  syncStep('Đồng bộ không thành công',e.message||'Kiểm tra kết nối và thử lại.',0,0,'error')
   if(background)notice('Đang dùng dữ liệu đã lưu · Chưa cập nhật được. Bấm Cập nhật để thử lại.')
-  else{login(account,true,ids,config);fail(e)}
- }finally{syncing=false}
+  else if(syncPanel.isConnected&&dlg.open){login(account,true,ids,config);fail(e)}
+ }finally{clearInterval(timer);syncing=false;paintSync()}
 }
 $('#account').onclick=async()=>{
  try{

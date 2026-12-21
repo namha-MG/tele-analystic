@@ -116,7 +116,7 @@ async function signIn(tg,controller){
   if(!signal.aborted)state={phase:'expired',warning:reportWait(e)?'Hãy tạo lại QR khi hết thời gian chờ.':'Không kết nối được Telegram. Kiểm tra mạng và thông tin API rồi thử lại.'}
  }
 }
-async function messages(id,limit,media,peer=peers.get(id),items=null,minId=0){
+async function messages(id,limit,media,peer=peers.get(id),items=null,minId=0,onCount){
  const rows=[]
  for await(const m of items||client.iterHistory(peer,{limit:minId?Infinity:limit,minId})){
   if(m.id<=minId)break
@@ -124,6 +124,7 @@ async function messages(id,limit,media,peer=peers.get(id),items=null,minId=0){
   if(photo)media.set(photo,m.media)
   if(photo||m.text)rows.push({messageId:m.id,replyId:m.raw?.replyTo?.replyToMsgId,groupId:id,text:m.text||'',source:state.choices?.find(([key])=>id===key)?.[1]||m.chat.displayName,date:m.date.getTime(),album:m.groupedIdUnique||'',photo,video:!!photo&&m.media.type==='video',
     links:m.entities.filter(e=>e.kind==='text_link').map(e=>e.params.url)})
+  if(onCount&&(rows.length===1||rows.length%100===0))onCount(rows.length)
  }
  return rows
 }
@@ -185,7 +186,7 @@ async function close(){
  state={phase:'off'}
  await forget()
 }
-export async function api(action,data,secret){
+export async function api(action,data,secret,report=()=>{}){
  const key=PUBLIC_TELEGRAM_APP_KEY||secret
  if(key&&!config)config=await unlock(key)
  if(!client&&state.phase==='off'&&localStorage.getItem(sessionName)){
@@ -263,6 +264,11 @@ export async function api(action,data,secret){
   const selected=[...data.sources,...regular].filter(Boolean)
   if((!a&&!regular.length)||new Set(selected).size!==selected.length||selected.some(k=>!peers.has(k)))throw Error('Kiểm tra quyền truy cập và chọn các nguồn khác nhau.')
   const next=new Map()
+  const order=[a,b,...moreReviews,c,d,e,...regular].filter(Boolean)
+  const stats={}
+  const started=Date.now()
+  const status=(group,count=0)=>report({group,index:order.indexOf(group)+1,total:order.length,count,stats})
+  if(a)status(a)
   const board=a&&await client.getFullChat(peers.get(a))
   const topics=[],seen=new Set()
   if(board?.isForum){
@@ -275,18 +281,27 @@ export async function api(action,data,secret){
      seen.add(t.id)
      topics.push({id:t.id,title:t.title,date:t.date.getTime(),head:t.raw.topMessage})
     }
+    report({group:a,index:1,total:order.length,topics:topics.length})
     if(count===seen.size)break
     offset=page.next
    }while(offset)
   }
-  const history=(id,limit,media)=>messages(id,limit,media,peers.get(id),null,data.marks?.[id]||0)
+  if(topics.length)stats[a]={count:0,elapsed:Date.now()-started}
+  const history=async(id,limit,media)=>{
+   const begin=id===a?started:Date.now()
+   status(id)
+   const rows=await messages(id,limit,media,peers.get(id),null,data.marks?.[id]||0,n=>status(id,n))
+   stats[id]={count:rows.length,elapsed:Date.now()-begin}
+   status(id,rows.length)
+   return rows
+  }
   const profiles=!a||topics.length?[]:await history(a,Infinity,next)
   let reviews=[]
   for(const id of [b,...moreReviews])if(id)reviews=reviews.concat(await history(id,Infinity))
   let references=[]
   for(const k of [c,d,e,...regular])if(k)references=references.concat(await history(k,Infinity,next))
   photos=next
-  return {profiles,reviews,topics,references}
+  return {profiles,reviews,topics,references,stats}
  }else if(action==='profileMedia')return profileMedia(data.username)
  else if(action==='photo')return mediaBlob(data)
  return {...state,configured:Boolean(config)}

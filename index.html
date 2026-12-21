@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="local" content="LOCAL_TOKEN"><title>TeleScope · Bảng vàng</title>
+<link rel="stylesheet" href="style.css"><script defer src="data.js"></script><script defer src="app.js"></script></head>
+<body>
+<header><div class="wrap bar"><strong id="logo">Tele<span>Scope</span></strong>
+<nav><button>Bảng vàng</button><button>Review mới</button><button>Đã lưu</button></nav>
+<button id="account" class="primary">Đăng nhập Telegram</button></div></header>
+<main class="wrap">
+<section id="hero"><div><small id="badge">Dữ liệu mẫu</small><h1>Bảng vàng <span>✦</span></h1>
+<div id="subtitle">Bảng Vàng Kiểm Định Var &nbsp; × &nbsp; AE Check Verify</div></div>
+<div id="stats"></div></section>
+<section id="filters">
+<label id="search"><input type="search" placeholder="Tìm tên hoặc @username…" aria-label="Tìm hồ sơ"></label>
+<select id="price" aria-label="Mức giá"><option>Mọi mức giá</option><option>Dưới 500K</option><option>500K – dưới 1 triệu</option><option>Từ 1 triệu</option></select>
+<select id="time" aria-label="Khung giờ"><option>Mọi khung giờ</option><option>Trong giờ hiện tại</option><option>Buổi sáng</option><option>Buổi chiều</option><option>Buổi tối</option></select>
+<select id="sort" aria-label="Sắp xếp"><option>Mới cập nhật</option><option>Giá tăng dần</option><option>Giá giảm dần</option><option>Nhiều review</option></select>
+</section>
+<div id="summary"></div><section id="grid"></section>
+<footer>Thông tin được trích tự động theo @username. Kiểm tra bài gốc trước khi sử dụng.</footer>
+</main>
+<dialog><button id="close" aria-label="Đóng">×</button><div id="panel"></div><p id="error" role="alert"></p></dialog>
+</body></html>

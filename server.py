@@ -1,5 +1,4 @@
 import asyncio, base64, io, re, secrets
-from datetime import datetime
 from aiohttp import web
 import qrcode
 from qrcode.image.svg import SvgPathImage
@@ -19,8 +18,12 @@ def update(phase, **fields):
 
 async def connected():
     me = await client.get_me()
-    update('ready', name=me.first_name or 'Telegram')
-    await dialogs()
+    update('loading', name=me.first_name or 'Telegram')
+    try:
+        await dialogs()
+    except Exception as e:
+        state.update(warning=error(e))
+    state.update(phase='ready')
 
 async def dialogs():
     choices = []
@@ -79,10 +82,10 @@ async def stop():
 async def messages(key,limit,images):
     rows = []
     async for m in client.iter_messages(groups[key],limit=limit):
-        if not m.raw_text and not (images and m.photo):
+        if not m.raw_text and not (images is not None and m.photo):
             continue
         photo = ''
-        if images and m.photo:
+        if images is not None and m.photo:
             photo = str(m.id)
             images[photo] = m
         links = [getattr(e,'url','') for e in (m.entities or [])]
@@ -122,10 +125,9 @@ async def api(request):
                     a,b = data['sources']
                     if a==b or a not in groups or b not in groups:
                         raise ValueError('Chọn hai nhóm khác nhau.')
-                    images = {'_':None}
+                    images = {}
                     profiles = await messages(a,500,images)
                     reviews = await messages(b,1000,None)
-                    images.pop('_')
                     photos.clear()
                     photos.update(images)
                     return web.json_response(dict(profiles=profiles,reviews=reviews))

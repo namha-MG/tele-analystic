@@ -22,7 +22,7 @@ jobs:
           node --check app.js
           node test.js
           pip install -r requirements.txt
-          python -c 'import server'
+          python -m unittest -v
           mkdir site
           cp index.html style.css data.js app.js portraits.png site/
       - uses: actions/upload-pages-artifact@v3
@@ -37,3 +37,4 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: publish
+

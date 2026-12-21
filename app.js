@@ -34,7 +34,7 @@ $('#close').onclick=()=>dlg.close()
 dlg.onclose=()=>{clearInterval(interval);panel.replaceChildren()}
 $('#logo').insertAdjacentHTML('afterbegin',icon('crown'))
 $('#search').insertAdjacentHTML('afterbegin',icon('search'))
-for(let i=0;i<58;i++)$('#hero').insertAdjacentHTML('beforeend','<i style="left:'+Math.random()*100+'%;top:'+Math.random()*95+'%;font-size:'+(i%7?6:16)+'px;animation-delay:-'+i%4+'s">✦</i>')
+for(let i=0;i<58;i++)$('#hero').insertAdjacentHTML('beforeend','<i aria-hidden=true style="left:'+Math.random()*100+'%;top:'+Math.random()*95+'%;font-size:'+(i%7?6:16)+'px;animation-delay:-'+i%4+'s">✦</i>')
 nav.forEach((b,i)=>{
  b.insertAdjacentHTML('afterbegin',icon(['crown','chat','save'][i]))
  b.onclick=()=>{tab=i;reset()}
@@ -130,8 +130,8 @@ function login(s){
  }else if(s.phase==='password'){
   modal('<h2>Xác minh hai bước</h2><input type="password" id="pass" placeholder="Mật khẩu Telegram" autocomplete="off"><div class="actions"><button class="primary" id="verify">Xác nhận</button><button id="out">Hủy</button></div>')
   bind('#verify',async()=>login(await api('password',{password:$('#pass').value})))
- }else if(['starting','qr'].includes(s.phase)){
-  modal('<h2>Quét mã đăng nhập</h2><p>Telegram → Cài đặt → Thiết bị → Liên kết thiết bị máy tính.</p>'+(s.image?'<img class="qr" alt="QR Telegram" src="data:image/svg+xml;base64,'+s.image+'">':'Đang tạo mã…')+'<button id="out">Hủy</button>')
+ }else if(['starting','qr','loading'].includes(s.phase)){
+  modal('<h2>Quét mã đăng nhập</h2><p>Telegram → Cài đặt → Thiết bị → Liên kết thiết bị máy tính.</p>'+(s.image?'<img class="qr" alt="QR Telegram" src="data:image/svg+xml;base64,'+s.image+'">':s.phase==='loading'?'Đang tải danh sách nhóm…':'Đang tạo mã…')+'<button id="out">Hủy</button>')
   interval=setInterval(async()=>{
    try{const next=await api('state');if(dlg.open&&$('#out')&&(next.phase!==s.phase||next.image!==s.image))login(next)}
    catch(e){clearInterval(interval);fail(e)}
@@ -157,4 +157,5 @@ $('#account').onclick=async()=>{
  try{login(await api('state'))}catch(e){modal('<h2>Máy chủ chưa sẵn sàng</h2>');fail(e)}
 }
 if(local)api('state').then(s=>{if(s.phase!=='off'||location.hash==='#login')login(s)}).catch(()=>{})
+
 

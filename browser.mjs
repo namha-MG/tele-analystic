@@ -1,5 +1,6 @@
 import {TelegramClient,MemoryStorage,WebCryptoProvider,Long,Message,PeersIndex} from '@mtcute/web'
 import QR from 'qrcode'
+import {phoneFlow,normalizeNumber} from './phone.mjs'
 import encrypted from './config.lock.json'
 
 const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
@@ -14,6 +15,11 @@ export async function unlock(secret){
 
 let client,abort,resolvePassword,config,photos=new Map(),peers=new Map()
 let state={phase:'off'}
+let phoneStep
+async function authorized(user){
+ state={phase:'loading',name:user.firstName}
+ try{await groups()}catch{state={phase:'ready',name:user.firstName,warning:'Không tải được nhóm. Bấm Tải lại nhóm.'}}
+}
 async function groups(){
  const found=new Map(),choices=[]
  for await(const {peer} of client.iterDialogs({archived:'keep'})){
@@ -47,8 +53,7 @@ async function signIn(tg,controller){
    invalidPasswordCallback(){warning='Mật khẩu hai bước chưa đúng.'}
   })
   if(signal.aborted)return
-  state={phase:'loading',name:user.firstName}
-  try{await groups()}catch{if(!signal.aborted)state={phase:'ready',name:user.firstName,warning:'Không tải được nhóm. Bấm Tải lại nhóm.'}}
+  await authorized(user)
  }catch{
   if(!signal.aborted)state={phase:'expired',warning:'Không kết nối được Telegram. Kiểm tra mạng và thông tin API rồi thử lại.'}
  }
@@ -69,6 +74,7 @@ async function close(){
  abort.abort()
  await client.destroy()
  client=null
+ phoneStep=resolvePassword=null
  peers.clear()
  photos.clear()
  state={phase:'off'}
@@ -76,15 +82,29 @@ async function close(){
 export async function api(action,data,secret){
  const key=PUBLIC_TELEGRAM_APP_KEY||secret
  if(key&&!config)config=await unlock(key)
- if(action==='login'){
+ if(action==='login'||action==='phone'){
+  if(action==='phone')normalizeNumber(data.phone)
   const {id,hash}=data.id!==undefined?data:config||{}
   if(!/^\d{1,10}$/.test(id)||!/^\w{32}$/.test(hash))throw Error('Kiểm tra API ID và API Hash.')
   await close()
   client=new TelegramClient({apiId:Number(id),apiHash:hash,storage:new MemoryStorage(),
    crypto:new WebCryptoProvider({wasmInput:new URL('./mtcute.wasm',import.meta.url)})})
   abort=new AbortController()
-  state={phase:'starting'}
-  signIn(client,abort)
+  if(action==='phone'){
+   state={phase:'phone'}
+   phoneStep=phoneFlow(client,abort.signal)
+   try{await client.connect()}catch{throw Error('Không kết nối được Telegram. Kiểm tra mạng rồi thử lại.')}
+  }else{
+   state={phase:'starting'}
+   signIn(client,abort)
+  }
+ }
+ if(phoneStep&&['phone','code','resend','password'].includes(action)){
+  const next=await phoneStep(action,data)
+  if(next.user){
+   phoneStep=null
+   await authorized(next.user)
+  }else state=next
  }else if(action==='password'){
   state={phase:'loading'}
   resolvePassword(data.password)

@@ -4,7 +4,7 @@
 
 ## Dùng trực tiếp trên GitHub Pages
 
-Mở trang công khai, bấm Đăng nhập Telegram và quét QR trên điện thoại. Không cần Python hoặc nhập thông tin ứng dụng. Mỗi người dùng tài khoản Telegram riêng. Cấu hình ứng dụng dùng chung có thể được trích xuất từ bản build Pages. Biến PUBLIC_TELEGRAM_APP_KEY được đưa vào mã JavaScript công khai.
+Mở trang công khai và bấm Đăng nhập Telegram. Trên điện thoại, nhập số đã đăng ký, bấm Nhận mã rồi quay lại cùng tab để nhập mã Telegram gửi. Nếu bật xác minh hai bước, nhập mật khẩu khi được hỏi. Trên máy tính, có thể quét QR hoặc chọn Dùng số điện thoại. Không cần Python hoặc nhập thông tin ứng dụng. Mỗi người dùng tài khoản Telegram riêng. Cấu hình ứng dụng dùng chung có thể được trích xuất từ bản build Pages. Biến PUBLIC_TELEGRAM_APP_KEY được đưa vào mã JavaScript công khai.
 
 Mỗi tab chạy một phiên Telegram trong bộ nhớ và kết nối tới Telegram bằng WebSocket. Đăng xuất trước khi đóng tab. Nếu quên, hãy kết thúc phiên trong Telegram → Thiết bị. Không chia sẻ QR hoặc liên kết riêng. Chỉ sử dụng khi tin cậy mã đang được triển khai. Không tải .env và TeleScope-private.txt lên GitHub.
 

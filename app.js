@@ -112,7 +112,7 @@ $('#filters').oninput=render
 render()
 async function api(action,data={}){
  if(!local){
-  const web=await import('./browser.bundle.js')
+  const web=await import('./browser.bundle.js?v=phone1')
   return web.api(action,data,secret)
  }
  const res=await fetch('/api/'+action,{method:'POST',headers:{'X-Local':token,'Content-Type':'application/json'},body:JSON.stringify(data)})
@@ -129,9 +129,57 @@ function bind(id,fn){
   try{await fn()}catch(e){fail(e)}finally{b.disabled=false}
  }
 }
+function prefersPhone(){
+ return !local&&matchMedia('(max-width: 800px), (pointer: coarse)').matches
+}
+function phoneScreen(s){
+ const isCode=s.phase==='code'
+ const input=isCode?
+  '<label>Mã xác nhận<input id="entry" type="text" inputmode="'+(s.words?'text':'numeric')+'" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required></label>':
+  '<label>Số điện thoại<input id="entry" type="tel" autocomplete="tel" placeholder="09xx xxx xxx hoặc +84…" required></label>'
+ const intro=isCode?'Kiểm tra '+esc(s.via)+' cho số kết thúc bằng '+esc(s.end)+'. Quay lại tab này để nhập mã.':'Dùng số đã đăng ký Telegram. Telegram sẽ chọn cách gửi mã xác nhận.'
+ modal('<h2>'+(isCode?'Nhập mã xác nhận':'Đăng nhập Telegram')+'</h2><p>'+intro+'</p>'+input+'<div class="actions"><button class="primary" id="continue">'+(isCode?'Xác nhận':'Nhận mã')+'</button><button id="switch">'+(isCode?'Đổi số':'Dùng mã QR')+'</button></div>'+(isCode&&s.retryAt?'<button id="resend">Gửi lại mã</button>':'')+'<p><small>Phiên chỉ lưu trong bộ nhớ của tab này. Không chia sẻ mã đăng nhập với người khác.</small></p>')
+ const field=$('#entry')
+ async function submit(action,data){
+  const buttons=[...panel.querySelectorAll('button')]
+  const btn=$('#continue'),old=btn.textContent
+  buttons.forEach(b=>b.disabled=true)
+  btn.textContent='Đang xử lý…'
+  $('#error').textContent=''
+  try{
+   const next=await api(action,data)
+   if(field.isConnected&&dlg.open)login(next)
+  }finally{
+   buttons.forEach(b=>b.disabled=false)
+   btn.textContent=old
+   countdown()
+  }
+ }
+ const resend=$('#resend')
+ function countdown(){
+  if(!resend||!resend.isConnected)return
+  const left=Math.max(0,Math.ceil((s.retryAt-Date.now())/1000))
+  resend.disabled=left>0||$('#continue').disabled
+  resend.textContent=left?'Gửi lại sau '+left+' giây':'Gửi lại mã'
+  if(!left)clearInterval(interval)
+ }
+ if(resend){
+  interval=setInterval(countdown,1000)
+  countdown()
+  bind('#resend',()=>submit('resend'))
+ }
+ bind('#continue',()=>submit(isCode?'code':'phone',isCode?{code:field.value}:{phone:field.value}))
+ bind('#switch',async()=>{
+  if(isCode){await api('logout');return login({phase:'phone',configured:true})}
+  await submit('login')
+ })
+ field.onkeydown=e=>{if(e.key==='Enter')$('#continue').click()}
+}
 function login(s){
  clearInterval(interval)
- if(s.phase==='ready'){
+ if(!local&&(s.phase==='phone'||s.phase==='code'||(s.configured&&prefersPhone()&&['off','expired'].includes(s.phase)))){
+  phoneScreen(s)
+ }else if(s.phase==='ready'){
   account={topicSupport:account?.topicSupport,...s}
   render()
   const options=(i)=>'<option value="">Chọn nhóm</option>'+(s.choices||[]).map(([id,n])=>'<option value="'+id+'" '+((sources[i]?id===sources[i]:id===s.choices.find(([,v])=>fold(v).includes(i?'ae check verify':'bang vang kiem dinh'))?.[0])?'selected':'')+'>'+esc(n)+'</option>').join('')
@@ -141,8 +189,17 @@ function login(s){
  }else if(s.phase==='password'){
   modal('<h2>Xác minh hai bước</h2><input type="password" id="pass" placeholder="Mật khẩu Telegram" autocomplete="off"><div class="actions"><button class="primary" id="verify">Xác nhận</button><button id="out">Hủy</button></div>')
   bind('#verify',async()=>login(await api('password',{password:$('#pass').value})))
+  $('#pass').onkeydown=e=>{if(e.key==='Enter')$('#verify').click()}
  }else if(['starting','qr','loading'].includes(s.phase)){
   modal('<h2>Quét mã đăng nhập</h2><p>Telegram → Cài đặt → Thiết bị → Liên kết thiết bị máy tính.</p>'+(s.image?'<img class="qr" alt="QR Telegram" src="data:image/svg+xml;base64,'+s.image+'">':s.phase==='loading'?'Đang tải danh sách nhóm…':'Đang tạo mã…')+'<button id="out">Hủy</button>')
+  if(!local&&s.configured&&s.phase!=='loading'){
+   panel.insertAdjacentHTML('beforeend','<button class="secondary" id="usePhone">Dùng số điện thoại</button>')
+   bind('#usePhone',async()=>{
+    clearInterval(interval)
+    await api('logout')
+    login({phase:'phone',configured:true})
+   })
+  }
   interval=setInterval(async()=>{
    try{const next=await api('state');if(dlg.open&&$('#out')&&(next.phase!==s.phase||next.image!==s.image))login(next)}
    catch(e){clearInterval(interval);fail(e)}
@@ -224,7 +281,7 @@ $('#account').onclick=async()=>{
   modal('<h2>Đang kết nối Telegram…</h2>')
   const s=await api('state')
   if(!dlg.open)return
-  const next=s.configured&&s.phase==='off'?await api('login'):s
+  const next=s.configured&&s.phase==='off'&&!prefersPhone()?await api('login'):s
   if(dlg.open)login(next)
  }catch(e){modal('<h2>Chưa thể đăng nhập</h2>');fail(e)}
 }
